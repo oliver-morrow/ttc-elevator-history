@@ -1,19 +1,32 @@
-const HOME = `Unofficial TTC elevator and escalator outage history.
+import { renderPage } from "./page.ts";
+import { loadPageData } from "./page-data.ts";
 
-Built from the TTC's public GTFS-RT accessibility feed, polled once a minute.
-Times are unix seconds (UTC). Durations are accurate to about a minute.
-
-GET /api/status            collector health over the last 24 hours
-GET /api/outages/open      outages the TTC is reporting right now
-GET /api/outages/recent    outages active in the last ?days=7 (max 31)
-`;
+// The page runs no scripts and loads only its own fonts, so the policy can be strict.
+const SECURITY_HEADERS: Record<string, string> = {
+	"content-security-policy":
+		"default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+	"x-content-type-options": "nosniff",
+	"referrer-policy": "strict-origin-when-cross-origin",
+	"permissions-policy": "camera=(), microphone=(), geolocation=()",
+};
 
 export async function handleRequest(request: Request, env: Env): Promise<Response> {
+	const response = await route(request, env);
+	for (const [name, value] of Object.entries(SECURITY_HEADERS)) response.headers.set(name, value);
+	return response;
+}
+
+async function route(request: Request, env: Env): Promise<Response> {
 	if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
 	const url = new URL(request.url);
 	switch (url.pathname) {
 		case "/":
-			return new Response(HOME, { headers: { "content-type": "text/plain; charset=utf-8" } });
+			return new Response(renderPage(await loadPageData(env, Math.floor(Date.now() / 1000))), {
+				headers: {
+					"content-type": "text/html; charset=utf-8",
+					"cache-control": "public, max-age=30",
+				},
+			});
 		case "/api/status":
 			return json(await status(env));
 		case "/api/outages/open":

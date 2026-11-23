@@ -12,8 +12,8 @@ export default defineConfig({
 		// Poll the TTC accessibility feed once a minute (cron runs in UTC).
 		triggers: [triggers.scheduled({ schedule: "* * * * *" })],
 		env: {
-			// No IDs yet: `cf deploy` creates both resources the first time.
-			DB: bindings.d1({ name: "ttc-elevator-history" }),
+			DB: bindings.d1({ name: "ttc-elevator-history", id: "a9586da5-e17d-468b-a166-69c7c0f2d4fd" }),
+			// No ID yet: `cf deploy` creates the bucket the first time.
 			SNAPSHOTS: bindings.r2({ name: "ttc-elevator-history-snapshots" }),
 		},
 	},

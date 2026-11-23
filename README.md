@@ -39,6 +39,7 @@ The schema is in [`migrations/0001_init.sql`](migrations/0001_init.sql).
 
 | Route                            | Returns                                                                                  |
 | -------------------------------- | ---------------------------------------------------------------------------------------- |
+| `GET /`                          | the record page: summary, out of service now, back in service, station records, method   |
 | `GET /api/status`                | last poll, last healthy poll, polls and healthy polls in the last 24 hours, open outages |
 | `GET /api/outages/open`          | outages the TTC is reporting right now                                                   |
 | `GET /api/outages/recent?days=7` | outages active in the last 1–31 days                                                     |
@@ -58,18 +59,19 @@ To run the collector locally against the live feed:
 ```sh
 npm run dev                       # starts the dev server on port 5173
 npm run db:local                  # in a second terminal: creates the local schema
-curl -X POST 'http://localhost:5173/cdn-cgi/local/explorer/api/local/scheduled?worker=ttc-elevator-history' \
-  -H 'content-type: application/json' -d '{"cron":"* * * * *"}'
-curl http://localhost:5173/api/outages/open
+curl 'http://localhost:5173/cdn-cgi/local/scheduled?cron=*+*+*+*+*'
+open http://localhost:5173/
 ```
 
-Local development does not run the cron automatically. Each request above runs one poll. You can also trigger polls from Local Explorer at `/cdn-cgi/local/explorer`.
+Local development does not run the cron automatically. Each `curl` above runs one poll. You can also trigger polls from Local Explorer at `/cdn-cgi/local/explorer`.
+
+The page's fonts (Atkinson Hyperlegible Next and Mono) are self-hosted from `public/fonts/`.
 
 ## Deploy
 
-Everything fits the Workers Free plan: about 1,440 cron runs and 1,500 D1 rows written a day, and a few snapshots a day in R2. The tight limit is 10 ms of CPU per run. Check CPU time per poll in Workers Logs after the first deploy. If it runs over, the $5 Workers Paid plan raises the limit.
+Everything fits the Workers Free plan: about 1,440 cron runs and 1,500 D1 rows written a day, and a few snapshots a day in R2. The tight limit is 10 ms of CPU per run. The first production polls measured 6–9 ms. If polls start failing for CPU, the $5 Workers Paid plan raises the limit. `npx cf observability tail --worker ttc-elevator-history` streams each run with its CPU time.
 
-Create the database and its schema before the first deploy, so the cron never runs against an empty database:
+To set up a new account, create the database and its schema before the first deploy, so the cron never runs against an empty database:
 
 ```sh
 npx cf auth login
