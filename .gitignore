@@ -8,3 +8,8 @@ dist/
 !.env.example
 *.log
 .DS_Store
+
+# Local design-tool files (kept out of the repo)
+DESIGN.md
+PRODUCT.md
+.impeccable/
