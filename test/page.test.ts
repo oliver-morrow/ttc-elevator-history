@@ -15,18 +15,18 @@ async function page(): Promise<string> {
 describe("record page", () => {
 	it("says so when there are no readings yet", async () => {
 		const html = await page();
-		expect(html).toContain("The collector has not recorded a reading yet.");
+		expect(html).toContain("No readings yet.");
 	});
 
-	it("lists what is out of service and links the summary figures to it", async () => {
-		await pollAt(0, { alerts: [ELEVATOR, ESCALATOR] });
+	it("lists what is out of service, elevators first", async () => {
+		await pollAt(0, { alerts: [ESCALATOR, ELEVATOR] });
 		const html = await page();
 
-		expect(html).toContain("Castle Frank");
-		expect(html).toContain('<span class="dc">5D1L</span>');
-		expect(html).toContain('<a href="#elevators">1 elevator</a>');
-		expect(html).toContain('<tbody id="elevators"');
-		expect(html).toContain("No outages have ended");
+		expect(html).toContain('Elevators out of service <span class="count">1</span>');
+		expect(html.indexOf("Elevator 5D1L")).toBeLessThan(html.indexOf("Escalator 6Y1E"));
+		expect(html).toContain('<span class="bullet l2"><span class="sr">Line </span>2</span>');
+		expect(html).toContain('Back in service, last 7 days <span class="count">0</span>');
+		expect(html).toContain("None yet.");
 	});
 
 	it("moves an outage to back in service when it ends", async () => {
@@ -34,18 +34,8 @@ describe("record page", () => {
 		await pollAt(1, { alerts: [] });
 		const html = await page();
 
-		expect(html).toContain("No elevators or escalators are listed as out of service right now.");
-		expect(html).toContain("Back in service</span>");
-	});
-
-	it("keeps the earlier wording of an edited alert, struck through", async () => {
-		await pollAt(0, { alerts: [ELEVATOR] });
-		await pollAt(1, {
-			alerts: [{ ...ELEVATOR, header: `${ELEVATOR.header} Use the Bloor St entrance.` }],
-		});
-		const html = await page();
-
-		expect(html).toContain(`<del>${ELEVATOR.header}</del>`);
+		expect(html).toContain("No elevators are listed as out of service.");
+		expect(html).toContain('Back in service, last 7 days <span class="count">1</span>');
 	});
 
 	it("escapes alert text from the feed", async () => {

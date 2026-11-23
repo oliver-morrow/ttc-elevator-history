@@ -17,6 +17,12 @@ const dateOnly = new Intl.DateTimeFormat("en-GB", {
 	month: "long",
 	year: "numeric",
 });
+const shortDate = new Intl.DateTimeFormat("en-GB", {
+	timeZone: TIME_ZONE,
+	day: "numeric",
+	month: "short",
+	year: "numeric",
+});
 const clock = new Intl.DateTimeFormat("en-GB", {
 	timeZone: TIME_ZONE,
 	hour: "2-digit",
@@ -42,6 +48,11 @@ export function formatDateTime(unixSeconds: number): string {
 /** "22 November 2026" in Toronto time. */
 export function formatDate(unixSeconds: number): string {
 	return dateOnly.format(unixSeconds * 1000);
+}
+
+/** "31 Dec 2026" in Toronto time. */
+export function formatShortDate(unixSeconds: number): string {
+	return shortDate.format(unixSeconds * 1000);
 }
 
 /** "19:29" in Toronto time. */

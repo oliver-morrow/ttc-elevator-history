@@ -43,7 +43,7 @@ The schema is in [`migrations/`](migrations/).
 
 | Route                     | Returns                                                                                  |
 | ------------------------- | ---------------------------------------------------------------------------------------- |
-| `GET /`                   | the record page: summary, out of service now, back in service, station records, method   |
+| `GET /`                   | the page: out of service now, back in service this week, notes, data links               |
 | `GET /api/status`         | last poll, last healthy poll, polls and healthy polls in the last 24 hours, open outages |
 | `GET /api/outages/open`   | outages the TTC is reporting right now                                                   |
 | `GET /api/outages/recent` | outages open now or ended in the last 7 days                                             |
@@ -71,8 +71,6 @@ open http://localhost:5173/
 ```
 
 Local development does not run the crons automatically. Each `curl` above runs one job. You can also trigger them from Local Explorer at `/cdn-cgi/local/explorer`.
-
-The page's fonts (Atkinson Hyperlegible Next and Mono) are self-hosted from `public/fonts/`.
 
 ## Deploy
 
@@ -116,3 +114,10 @@ npx cf deploy      # creates the R2 bucket and starts the cron
 - Spot-check counts against the per-line outage counts on ttc.ca.
 - A weekly report.
 - An optional second collector on another machine, to measure each collector's gaps.
+
+## Credits
+
+- Accessibility icon: [Ontario Design System](https://github.com/ongov/ontario-design-system), Apache License 2.0 (`licenses/ontario-design-system-Apache-2.0.txt`).
+- Elevator pictogram: AIGA/DOT Symbol Signs, public domain, from [Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Aiga_elevator_inv.svg).
+- Font: [Overpass](https://github.com/RedHatOfficial/Overpass), SIL Open Font License (`public/fonts/OFL-overpass.txt`).
+- Station-to-line table: [Wikipedia's list of Toronto subway stations](https://en.wikipedia.org/wiki/List_of_Toronto_subway_stations), CC BY-SA 4.0 (`data/station-lines.json` records the revision).

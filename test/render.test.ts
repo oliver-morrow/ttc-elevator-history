@@ -60,7 +60,7 @@ describe("freshen", () => {
 	});
 
 	it("warns when the stored page has stopped updating", () => {
-		expect(freshen(html, 1000, 1000, 1000 + 120)).not.toContain("last updated at");
-		expect(freshen(html, 1000, 1000, 1000 + 600)).toContain("This page last updated at");
+		expect(freshen(html, 1000, 1000, 1000 + 120)).not.toContain("hasn't updated since");
+		expect(freshen(html, 1000, 1000, 1000 + 600)).toContain("This page hasn't updated since");
 	});
 });

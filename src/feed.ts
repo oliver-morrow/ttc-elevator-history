@@ -83,7 +83,7 @@ export function decodeFeed(bytes: Uint8Array): Feed {
 }
 
 // Headers look like "Castle Frank: Elevator 5D1L out of service between ...".
-const DEVICE_PATTERN = /^\s*([^:]+?)\s*:\s*(Elevator|Escalator)\s+([0-9A-Z]+)\b/;
+const DEVICE_PATTERN = /^\s*([^:]+?)\s*:\s*(Elevator|Escalator)\s+([0-9A-Z]+(?:-[0-9A-Z]+)?)\b/;
 
 export function parseDevice(header: string): Pick<Alert, "station" | "deviceType" | "deviceCode"> {
 	const match = DEVICE_PATTERN.exec(header);

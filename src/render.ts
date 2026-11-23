@@ -1,4 +1,5 @@
 import { type OutageRecord, type PageData, loadPageData } from "./page-data.ts";
+import { linesFor } from "./lines.ts";
 import { renderPage } from "./page.ts";
 
 /** Paths served from the `rendered` table. */
@@ -65,6 +66,7 @@ function publicOutage(o: OutageRecord) {
 		station: o.station,
 		device_type: o.device_type,
 		device_code: o.device_code,
+		lines: linesFor(o.header, o.station),
 		header: o.header,
 		reported_start: o.reported_start,
 		reported_end: o.reported_end,

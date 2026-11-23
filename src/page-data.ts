@@ -18,12 +18,6 @@ export interface OutageRecord {
 	uncertain: number;
 }
 
-export interface EarlierWording {
-	alert_id: string;
-	header: string;
-	first_seen: number;
-}
-
 export interface PageData {
 	now: number;
 	firstPoll: number | null;
@@ -38,8 +32,6 @@ export interface PageData {
 	closedThisWeek: OutageRecord[];
 	/** Outages recorded since the collector started. */
 	totalRecorded: number;
-	/** Earlier wordings of open outages' alerts, keyed by alert id, oldest first. */
-	earlierWording: Map<string, EarlierWording[]>;
 }
 
 interface Stats {
@@ -59,7 +51,7 @@ export async function loadPageData(env: Env, now: number): Promise<PageData> {
 	const weekAgo = now - 7 * 86_400;
 	const db = env.DB;
 
-	const [stats, open, versions, closed, lastError] = await Promise.all([
+	const [stats, open, closed, lastError] = await Promise.all([
 		db
 			.prepare(
 				`SELECT
@@ -77,13 +69,6 @@ export async function loadPageData(env: Env, now: number): Promise<PageData> {
 			.all<OutageRecord>(),
 		db
 			.prepare(
-				`SELECT v.alert_id, v.header, v.first_seen FROM alert_versions v
-				 JOIN outages o ON o.alert_id = v.alert_id AND o.observed_end IS NULL
-				 WHERE v.alert_hash <> o.alert_hash ORDER BY v.first_seen`,
-			)
-			.all<EarlierWording>(),
-		db
-			.prepare(
 				`SELECT ${OUTAGE_COLUMNS} FROM outages WHERE observed_end >= ?1 ORDER BY observed_end DESC LIMIT 500`,
 			)
 			.bind(weekAgo)
@@ -95,13 +80,6 @@ export async function loadPageData(env: Env, now: number): Promise<PageData> {
 			.bind(windowStart)
 			.first<{ polled_at: number; error: string }>(),
 	]);
-
-	const earlierWording = new Map<string, EarlierWording[]>();
-	for (const version of versions.results) {
-		const list = earlierWording.get(version.alert_id) ?? [];
-		list.push(version);
-		earlierWording.set(version.alert_id, list);
-	}
 
 	const firstPoll = stats?.first_poll ?? null;
 	// Readings the collector should have made in the window, counting from its first.
@@ -120,6 +98,5 @@ export async function loadPageData(env: Env, now: number): Promise<PageData> {
 		open: open.results,
 		closedThisWeek: closed.results,
 		totalRecorded: stats?.total_recorded ?? 0,
-		earlierWording,
 	};
 }

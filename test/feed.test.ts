@@ -82,3 +82,11 @@ describe("isActive", () => {
 		).toBe(true);
 	});
 });
+
+it("keeps hyphenated device codes whole", () => {
+	expect(
+		parseDevice(
+			"Mount Dennis: Elevator ELV03-C out of service between Line 5 concourse and grade.",
+		),
+	).toMatchObject({ deviceCode: "ELV03-C" });
+});
