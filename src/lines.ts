@@ -13,3 +13,10 @@ export function linesFor(header: string, station: string | null): number[] {
 	if (mentioned.length > 0) return mentioned.sort((a, b) => a - b);
 	return station ? (STATION_LINES[station] ?? []) : [];
 }
+
+/** Line bullets for a device: a coloured circle per line, with "Line" for screen readers. */
+export function lineBullets(header: string, station: string | null): string {
+	return `<div class="lines">${linesFor(header, station)
+		.map((n) => `<span class="bullet l${n}"><span class="sr">Line </span>${n}</span>`)
+		.join("")}</div>`;
+}

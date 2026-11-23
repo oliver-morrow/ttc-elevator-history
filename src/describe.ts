@@ -29,6 +29,18 @@ const clock = new Intl.DateTimeFormat("en-GB", {
 	minute: "2-digit",
 	hourCycle: "h23",
 });
+const dayLabel = new Intl.DateTimeFormat("en-GB", {
+	timeZone: TIME_ZONE,
+	weekday: "short",
+	day: "numeric",
+});
+const offsetParts = new Intl.DateTimeFormat("en-US", {
+	timeZone: TIME_ZONE,
+	timeZoneName: "shortOffset",
+	year: "numeric",
+	month: "2-digit",
+	day: "2-digit",
+});
 const count = new Intl.NumberFormat("en-CA");
 
 export function escapeHtml(text: string): string {
@@ -107,4 +119,21 @@ export function describeAlert(header: string, station: string | null): AlertWord
 			? match[2].charAt(0).toUpperCase() + match[2].slice(1)
 			: null;
 	return { where, reason };
+}
+
+/** "Mon 23" in Toronto time. */
+export function formatDay(unixSeconds: number): string {
+	return dayLabel.format(unixSeconds * 1000);
+}
+
+/** Unix seconds of the Toronto midnight that starts the day containing `unixSeconds`. */
+export function torontoMidnight(unixSeconds: number): number {
+	const parts = Object.fromEntries(
+		offsetParts.formatToParts(unixSeconds * 1000).map((p) => [p.type, p.value]),
+	);
+	const offset = /GMT([+-]\d+)/.exec(parts.timeZoneName ?? "");
+	const offsetHours = offset ? Number(offset[1]) : 0;
+	const utcMidnight =
+		Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day)) / 1000;
+	return utcMidnight - offsetHours * 3600;
 }

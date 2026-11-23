@@ -85,3 +85,25 @@ describe("formatDuration", () => {
 		expect(formatDuration(1444 * 86_400)).toBe("1,444 days");
 	});
 });
+
+describe("folded sections", () => {
+	it("folds escalators and back in service, keeps elevators open", async () => {
+		await pollAt(0, {
+			alerts: [
+				ELEVATOR,
+				ESCALATOR,
+				{
+					...ESCALATOR,
+					id: "x2",
+					header: "Union: Escalator 9Y8E out of service from concourse to Line 1 platform.",
+				},
+			],
+		});
+		await pollAt(1, { alerts: [ELEVATOR, ESCALATOR] }); // Union escalator back in service
+		const html = await page();
+
+		expect(html).toMatch(/<details class="fold"><summary><h2 id="escalators">/);
+		expect(html).toMatch(/<details class="fold"><summary><h2 id="back">/);
+		expect(html).not.toMatch(/<summary><h2 id="elevators">/);
+	});
+});

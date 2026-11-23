@@ -8,7 +8,8 @@ import {
 	formatDuration,
 	formatShortDate,
 } from "./describe.ts";
-import { linesFor } from "./lines.ts";
+import { HISTORY_CSS, renderElevatorHistory } from "./history.ts";
+import { lineBullets } from "./lines.ts";
 import type { OutageRecord, PageData } from "./page-data.ts";
 
 /** A reading or a stored page older than this is flagged as stale. */
@@ -36,9 +37,10 @@ export function renderPage(d: PageData): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TTC elevator and escalator outages (unofficial)</title>
 <meta name="description" content="An unofficial record of TTC elevator and escalator outages, checked every minute.">
-<meta name="theme-color" content="#0072CE">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121416" media="(prefers-color-scheme: dark)">
 <link rel="preload" href="/fonts/overpass-latin.woff2" as="font" type="font/woff2" crossorigin>
-<style>${CSS}</style>
+<style>${CSS}${HISTORY_CSS}</style>
 </head>
 <body>
 <div class="wrap">
@@ -49,8 +51,9 @@ export function renderPage(d: PageData): string {
 <div class="text"><h1>TTC elevator and escalator outages</h1><p>${since}</p></div>
 </header>
 ${lastReading(d)}${PAGE_NOTICE}
+${renderElevatorHistory(d)}
 ${openSection("elevators", "Elevators out of service", elevators, d, "No elevators are listed as out of service.")}
-${openSection("escalators", "Escalators out of service", others, d, "No escalators are listed as out of service.")}
+${openSection("escalators", "Escalators out of service", others, d, "No escalators are listed as out of service.", true)}
 ${backSection(d)}
 <h2 id="notes">Notes</h2>
 <ul class="plain">
@@ -111,6 +114,7 @@ function openSection(
 	rows: OutageRecord[],
 	d: PageData,
 	empty: string,
+	collapsed = false,
 ): string {
 	const heading = `<h2 id="${id}">${title} <span class="count">${rows.length}</span></h2>`;
 	if (rows.length === 0) return `${heading}\n<p>${empty}</p>`;
@@ -133,7 +137,7 @@ function openSection(
 			return `<li class="row" id="r${o.id}">${bullets(o)}<div>${name(o)}<span class="where">${esc(wording.where)}${reason}</span></div><div class="when">Since ${formatDateTime(startOf(o))}<small>${capitalize(details)}</small></div></li>`;
 		})
 		.join("\n");
-	return `${heading}\n<ul class="list">\n${items}\n</ul>`;
+	return section(heading, `<ul class="list">\n${items}\n</ul>`, collapsed);
 }
 
 function backSection(d: PageData): string {
@@ -145,7 +149,14 @@ function backSection(d: PageData): string {
 			return `<li class="row" id="r${o.id}">${bullets(o)}<div>${name(o)}</div><div class="when">Back ${formatDateTime(end)}<small>Lasted ${formatDuration(end - startOf(o))}${o.uncertain ? ", times uncertain" : ""}</small></div></li>`;
 		})
 		.join("\n");
-	return `${heading}\n<ul class="list">\n${items}\n</ul>`;
+	return section(heading, `<ul class="list">\n${items}\n</ul>`, true);
+}
+
+/** A section whose list can start folded; the heading stays visible with its count. */
+function section(heading: string, body: string, collapsed: boolean): string {
+	return collapsed
+		? `<details class="fold"><summary>${heading}</summary>\n${body}\n</details>`
+		: `${heading}\n${body}`;
 }
 
 function name(o: OutageRecord): string {
@@ -157,10 +168,7 @@ function name(o: OutageRecord): string {
 }
 
 function bullets(o: OutageRecord): string {
-	const lines = linesFor(o.header, o.station);
-	return `<div class="lines">${lines
-		.map((n) => `<span class="bullet l${n}"><span class="sr">Line </span>${n}</span>`)
-		.join("")}</div>`;
+	return lineBullets(o.header, o.station);
 }
 
 function startOf(o: OutageRecord): number {
@@ -174,9 +182,10 @@ function capitalize(text: string): string {
 const CSS = `
 @font-face{font-family:"Overpass";src:url(/fonts/overpass-latin.woff2) format("woff2");font-weight:100 900;font-display:swap;unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 @font-face{font-family:"Overpass";src:url(/fonts/overpass-latin-ext.woff2) format("woff2");font-weight:100 900;font-display:swap;unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
-:root{--blue:#0072CE;--ink:#111;--soft:#555;--rule:#ddd}
+:root{color-scheme:light dark;--blue:#0072CE;--bg:#fff;--ink:#111;--soft:#555;--rule:#ddd;--link:#0050A0;--stale-bg:#fff1b8;--stale-ink:#111;--track:#fafafa;--grid:#d4d4d4;--unrec:#ececec;--hatch:#111}
+@media (prefers-color-scheme:dark){:root{--bg:#121416;--ink:#eceef0;--soft:#a7aeb5;--rule:#30353a;--link:#8cc4ff;--stale-bg:#4a3f12;--stale-ink:#fff3c4;--track:#1b1e21;--grid:#353a3f;--unrec:#25292d;--hatch:#eceef0}}
 *{box-sizing:border-box}
-body{margin:0;background:#fff;color:var(--ink);font:16px/1.5 "Overpass",system-ui,sans-serif}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Overpass",system-ui,sans-serif}
 .wrap{max-width:56rem;margin:0 auto;padding:0 1rem 2rem}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .unofficial{margin:0;padding:.75rem 0;font-size:.85rem;color:var(--soft)}
@@ -187,9 +196,9 @@ body{margin:0;background:#fff;color:var(--ink);font:16px/1.5 "Overpass",system-u
 .band h1{margin:0;font-size:clamp(1.45rem,1.05rem + 1.6vw,2rem);line-height:1.08;font-weight:800;text-wrap:balance}
 .band p{margin:.3rem 0 0;font-size:.95rem}
 .meta{margin:.75rem 0 0;font-size:.875rem;color:var(--soft)}
-.stale{margin:.75rem 0 0;padding:.45rem .7rem;background:#fff1b8}
+.stale{margin:.75rem 0 0;padding:.45rem .7rem;background:var(--stale-bg);color:var(--stale-ink)}
 h2{display:flex;align-items:center;gap:.5rem;margin:2.25rem 0 .5rem;font-size:1.25rem;font-weight:800}
-.count{padding:.12rem .55rem 0;border-radius:999px;background:var(--ink);color:#fff;font-size:.8rem;font-weight:700}
+.count{padding:.12rem .55rem 0;border-radius:999px;background:var(--ink);color:var(--bg);font-size:.8rem;font-weight:700}
 .list{list-style:none;margin:0;padding:0;border-top:1px solid var(--ink)}
 .row{display:grid;grid-template-columns:4rem minmax(0,1fr) 14.5rem;gap:.75rem;padding:.75rem 0;border-bottom:1px solid var(--rule)}
 .lines{display:flex;flex-wrap:wrap;gap:4px;align-content:start}
@@ -203,8 +212,14 @@ h2{display:flex;align-items:center;gap:.5rem;margin:2.25rem 0 .5rem;font-size:1.
 .when small{display:block;color:var(--soft);font-size:.8rem}
 p,ul{margin:0 0 .75rem}
 .plain{padding-left:1.1rem}
+.fold summary{display:flex;align-items:center;gap:.5rem;cursor:pointer;list-style:none}
+.fold summary::-webkit-details-marker{display:none}
+.fold summary::before{content:"";flex:none;width:8px;height:8px;margin:2.25rem 0 .5rem;border-right:2.5px solid var(--ink);border-bottom:2.5px solid var(--ink);transform:rotate(-45deg)}
+.fold[open] summary::before{transform:rotate(45deg)}
+.fold summary h2{margin-left:.15rem}
+.fold summary:hover h2{text-decoration:underline;text-underline-offset:.2em}
 .foot{margin-top:2rem;padding-top:1rem;border-top:1px solid var(--rule);font-size:.875rem;color:var(--soft)}
-a{color:#0050A0}
+a{color:var(--link)}
 :focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 @media (max-width:640px){
 .band{flex-wrap:wrap;gap:.6rem;padding:1rem}
