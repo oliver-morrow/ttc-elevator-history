@@ -6,12 +6,14 @@ It is not affiliated with the TTC. All data comes from the TTC's [GTFS-RT access
 
 ## How it works
 
-A Cloudflare Worker runs on a one-minute Cron Trigger:
+A Cloudflare Worker runs two Cron Triggers every minute. The collector (`* * * * *`) does this:
 
 1. Fetch `https://gtfsrt.ttc.ca/alerts/accessibility?format=binary` and decode it (GTFS-RT protobuf).
 2. Parse each alert's station and device from its header, for example `Castle Frank: Elevator 5D1L out of service ...`.
 3. Compare the alerts that are active now with the outages already open in D1. A new alert opens an outage. An alert that has gone from the feed closes one.
 4. Write the whole poll to D1 in one batch, and store the raw feed in R2 whenever the set of alerts changes.
+
+The renderer (`*/1 * * * *`) builds the page and every API response from one load of the data, and stores them in the `rendered` table. Each visitor request reads one stored row, so traffic can't use up the free daily D1 reads that the collector also depends on. The two schedules run as separate invocations, so each gets its own CPU budget.
 
 ### Rules that keep the history honest
 
@@ -32,17 +34,21 @@ Times are unix seconds in UTC. An outage's observed start and end are the first 
 | `polls`          | cron minute: HTTP status, feed timestamp, alert count, content hash, healthy or not, error                 |
 | `outages`        | outage: station, device, alert text, the TTC's reported start and end, observed start and end, `uncertain` |
 | `alert_versions` | distinct version of an alert, including scheduled ones not yet active                                      |
+| `poll_hours`     | hour: healthy and unhealthy readings, so 24-hour coverage costs 24 row reads                               |
+| `rendered`       | public path: the stored page or JSON body, when it was rendered, and the newest reading it reflects        |
 
-The schema is in [`migrations/0001_init.sql`](migrations/0001_init.sql).
+The schema is in [`migrations/`](migrations/).
 
 ### API
 
-| Route                            | Returns                                                                                  |
-| -------------------------------- | ---------------------------------------------------------------------------------------- |
-| `GET /`                          | the record page: summary, out of service now, back in service, station records, method   |
-| `GET /api/status`                | last poll, last healthy poll, polls and healthy polls in the last 24 hours, open outages |
-| `GET /api/outages/open`          | outages the TTC is reporting right now                                                   |
-| `GET /api/outages/recent?days=7` | outages active in the last 1–31 days                                                     |
+| Route                     | Returns                                                                                  |
+| ------------------------- | ---------------------------------------------------------------------------------------- |
+| `GET /`                   | the record page: summary, out of service now, back in service, station records, method   |
+| `GET /api/status`         | last poll, last healthy poll, polls and healthy polls in the last 24 hours, open outages |
+| `GET /api/outages/open`   | outages the TTC is reporting right now                                                   |
+| `GET /api/outages/recent` | outages open now or ended in the last 7 days                                             |
+
+All of these are served from the `rendered` table and are at most about a minute old. The page updates "Last reading … ago" at request time, and it warns if the stored page itself stops updating.
 
 ## Develop
 
@@ -58,18 +64,28 @@ To run the collector locally against the live feed:
 
 ```sh
 npm run dev                       # starts the dev server on port 5173
-npm run db:local                  # in a second terminal: creates the local schema
-curl 'http://localhost:5173/cdn-cgi/local/scheduled?cron=*+*+*+*+*'
+npm run db:local                  # applies migrations/ to the local database
+curl 'http://localhost:5173/cdn-cgi/local/scheduled?cron=*+*+*+*+*'      # one poll
+curl 'http://localhost:5173/cdn-cgi/local/scheduled?cron=*/1+*+*+*+*'    # one render
 open http://localhost:5173/
 ```
 
-Local development does not run the cron automatically. Each `curl` above runs one poll. You can also trigger polls from Local Explorer at `/cdn-cgi/local/explorer`.
+Local development does not run the crons automatically. Each `curl` above runs one job. You can also trigger them from Local Explorer at `/cdn-cgi/local/explorer`.
 
 The page's fonts (Atkinson Hyperlegible Next and Mono) are self-hosted from `public/fonts/`.
 
 ## Deploy
 
-Everything fits the Workers Free plan: about 1,440 cron runs and 1,500 D1 rows written a day, and a few snapshots a day in R2. The tight limit is 10 ms of CPU per run. The first production polls measured 6–9 ms. If polls start failing for CPU, the $5 Workers Paid plan raises the limit. `npx cf observability tail --worker ttc-elevator-history` streams each run with its CPU time.
+Everything fits the Workers Free plan:
+
+- About 2,880 cron runs a day.
+- Several thousand D1 rows written a day, and well under a million rows read.
+- One D1 row read per visitor request.
+- A few snapshots a day in R2.
+
+The tight limit is 10 ms of CPU per run. The first production polls measured 6–9 ms. If polls start failing for CPU, the $5 Workers Paid plan raises the limit. `npx cf observability tail --worker ttc-elevator-history` streams each run with its CPU time.
+
+On the Free plan, hitting a limit causes errors, not charges. R2 is pay-as-you-go above its free tier, but nothing public reads from or writes to the bucket. The remaining shared limit is 100,000 requests a day per account, and the crons count toward it. A flood bigger than that would pause collection until midnight UTC. If that ever matters, move to Workers Paid and set a spending limit.
 
 To set up a new account, create the database and its schema before the first deploy, so the cron never runs against an empty database:
 

@@ -9,8 +9,12 @@ export default defineConfig({
 		// Workers Logs and Traces: lets you check CPU time per poll against the 10 ms
 		// free-plan limit. Traces need their own flag; the top-level one doesn't cover them.
 		observability: { enabled: true, traces: { enabled: true } },
-		// Poll the TTC accessibility feed once a minute (cron runs in UTC).
-		triggers: [triggers.scheduled({ schedule: "* * * * *" })],
+		// Every minute (cron runs in UTC): "* * * * *" polls the TTC feed, and "*/1 * * * *"
+		// re-renders the page and API responses. Two schedules give each job its own CPU budget.
+		triggers: [
+			triggers.scheduled({ schedule: "* * * * *" }),
+			triggers.scheduled({ schedule: "*/1 * * * *" }),
+		],
 		env: {
 			DB: bindings.d1({ name: "ttc-elevator-history", id: "a9586da5-e17d-468b-a166-69c7c0f2d4fd" }),
 			// No ID yet: `cf deploy` creates the bucket the first time.

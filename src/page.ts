@@ -61,6 +61,33 @@ ${data()}
 </html>`;
 }
 
+const PAGE_NOTICE = "<!--page-notice-->";
+const AGO = /<span class="ago">\([^)]*\)<\/span>/;
+
+/**
+ * The page is rendered once a minute and served from storage. At request time this
+ * updates how long ago the last reading was, and warns when the stored page itself
+ * has stopped updating.
+ */
+export function freshen(
+	html: string,
+	lastHealthyPoll: number | null,
+	renderedAt: number,
+	now: number,
+): string {
+	let out =
+		lastHealthyPoll === null
+			? html
+			: html.replace(AGO, `<span class="ago">(${formatAgo(now - lastHealthyPoll)})</span>`);
+	if (now - renderedAt > STALE_AFTER_S) {
+		out = out.replace(
+			PAGE_NOTICE,
+			`<p class="stale" role="status">This page last updated at ${formatDateTime(renderedAt)}. The figures below may be out of date.</p>`,
+		);
+	}
+	return out;
+}
+
 function contents(variant: "rail" | "inline"): string {
 	const items = SECTIONS.map(
 		([id, label], i) => `<li><a href="#${id}"><span>${i + 1}</span>${label}</a></li>`,
@@ -80,7 +107,7 @@ function titleBlock(d: PageData): string {
 	const meta =
 		last === null
 			? `<li>No readings yet</li>`
-			: `<li>Last reading <b>${formatClock(last)}</b> (${formatAgo(d.now - last)})</li>
+			: `<li>Last reading <b>${formatClock(last)}</b> <span class="ago">(${formatAgo(d.now - last)})</span></li>
 <li>Readings in the last 24 hours <b>${formatCount(d.readings24h)}</b> of ${formatCount(d.expected24h)}</li>
 <li>Times are Toronto time</li>`;
 	const stale =
@@ -91,7 +118,7 @@ function titleBlock(d: PageData): string {
 <h1>TTC elevator and escalator outages</h1>
 <p class="stand">A minute-by-minute record of what the TTC reports as out of service. ${since}</p>
 <ul class="meta">${meta}</ul>
-${stale}
+${stale}${PAGE_NOTICE}
 ${contents("inline")}
 </header>`;
 }
@@ -129,7 +156,7 @@ function summary(d: PageData): string {
 <div><dt>Elevators</dt><dd>${elevators ? `<a href="#elevators">${elevators}</a>` : "0"}</dd></div>
 <div><dt>Escalators</dt><dd>${escalators ? `<a href="#escalators">${escalators}</a>` : "0"}</dd></div>
 <div><dt>Ended, past 7 days</dt><dd>${d.closedThisWeek.length ? `<a href="#back">${formatCount(d.closedThisWeek.length)}</a>` : "0"}</dd></div>
-<div><dt>Recorded so far</dt><dd><a href="#stations">${formatCount(d.history.length)}</a></dd></div>
+<div><dt>Recorded so far</dt><dd>${formatCount(d.totalRecorded)}</dd></div>
 </dl>`;
 	return section("summary", `<p class="lede">${lede}</p>${figures}`, summaryNote(longest, d));
 }
@@ -240,11 +267,12 @@ function backInService(d: PageData): string {
 }
 
 function stationRecords(d: PageData): string {
-	if (d.history.length === 0) {
-		return section("stations", `<p>No outages recorded yet.</p>`);
+	const recent = [...d.open, ...d.closedThisWeek].sort((a, b) => startOf(b) - startOf(a));
+	if (recent.length === 0) {
+		return section("stations", `<p>No outages open now or ended in the last 7 days.</p>`);
 	}
 	const byStation = new Map<string, OutageRecord[]>();
-	for (const o of d.history) {
+	for (const o of recent) {
 		const key = o.station ?? "Other alerts";
 		byStation.set(key, [...(byStation.get(key) ?? []), o]);
 	}
@@ -255,7 +283,10 @@ function stationRecords(d: PageData): string {
 	const items = stations
 		.map(([name, records]) => {
 			const open = openCount(records);
-			const counts = `${open ? `${open} out now · ` : ""}${plural(records.length, "outage")} recorded`;
+			const ended = records.length - open;
+			const counts = [open ? `${open} out now` : "", ended ? `${ended} ended this week` : ""]
+				.filter(Boolean)
+				.join(" · ");
 			const list = records
 				.map((o) => {
 					const end =
@@ -270,7 +301,7 @@ function stationRecords(d: PageData): string {
 		.join("\n");
 	return section(
 		"stations",
-		`<p>Every outage this record has seen, by station. Open a station to see its history.</p><div class="stations">${items}</div>`,
+		`<p>Outages open now or ended in the last 7 days, by station. Open a station to see them. The full history is in the data below.</p><div class="stations">${items}</div>`,
 	);
 }
 

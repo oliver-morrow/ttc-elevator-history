@@ -1,7 +1,8 @@
 import { env } from "cloudflare:test";
 import GtfsRealtimeBindings from "gtfs-realtime-bindings";
 import protobuf from "protobufjs/minimal";
-import schema from "../migrations/0001_init.sql?raw";
+import init from "../migrations/0001_init.sql?raw";
+import prerender from "../migrations/0002_prerender.sql?raw";
 import { type CollectorDeps, type PollOutcome, collect } from "../src/collect.ts";
 
 // The test runtime exposes a Node Buffer shim whose utf8Write rejects protobufjs's
@@ -67,8 +68,11 @@ export async function resetStorage(): Promise<void> {
 		"DROP TABLE IF EXISTS polls",
 		"DROP TABLE IF EXISTS outages",
 		"DROP TABLE IF EXISTS alert_versions",
+		"DROP TABLE IF EXISTS rendered",
+		"DROP TABLE IF EXISTS poll_hours",
 	];
-	const creates = schema
+	const creates = [init, prerender]
+		.join(";\n")
 		.split(";")
 		.map((statement) => statement.trim())
 		.filter((statement) => statement.length > 0);

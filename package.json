@@ -10,7 +10,7 @@
 		"format": "vp fmt",
 		"test": "vp test",
 		"typecheck": "cf workers types && vp check --no-fmt --no-lint",
-		"db:local": "node scripts/local-db.mjs"
+		"db:local": "cf d1 migrations apply a9586da5-e17d-468b-a166-69c7c0f2d4fd --local"
 	},
 	"dependencies": {
 		"gtfs-realtime-bindings": "^1.1.1"

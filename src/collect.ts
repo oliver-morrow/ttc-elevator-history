@@ -111,6 +111,7 @@ export async function collect(
 			`INSERT INTO polls (polled_at, fetched_at, http_status, feed_ts, alert_count, content_hash, healthy)
 			 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1)`,
 		).bind(polledAt, fetchedAt, fetched.status, feed.timestamp, feed.alerts.length, contentHash),
+		countReading(env.DB, polledAt, "healthy"),
 	];
 
 	// After a gap we can't say exactly when an outage that was open during it ended,
@@ -288,7 +289,23 @@ async function recordUnhealthy(
 		)
 		.run();
 	if (result.meta.changes === 0) return { polledAt: poll.polledAt, duplicate: true };
+	await countReading(env.DB, poll.polledAt, "unhealthy").run();
 	return { polledAt: poll.polledAt, healthy: false, error: poll.error };
+}
+
+/** Adds one reading to its hour's tally in poll_hours. */
+function countReading(
+	db: D1Database,
+	polledAt: number,
+	kind: "healthy" | "unhealthy",
+): D1PreparedStatement {
+	const hour = Math.floor(polledAt / 3600) * 3600;
+	return db
+		.prepare(
+			`INSERT INTO poll_hours (hour, ${kind}) VALUES (?1, 1)
+			 ON CONFLICT (hour) DO UPDATE SET ${kind} = ${kind} + 1`,
+		)
+		.bind(hour);
 }
 
 function isDuplicatePoll(error: unknown): boolean {

@@ -1,5 +1,5 @@
-import { renderPage } from "./page.ts";
-import { loadPageData } from "./page-data.ts";
+import { freshen } from "./page.ts";
+import { RENDERED_PATHS, type RenderedPath, renderAll } from "./render.ts";
 
 // The page runs no scripts and loads only its own fonts, so the policy can be strict.
 const SECURITY_HEADERS: Record<string, string> = {
@@ -10,6 +10,13 @@ const SECURITY_HEADERS: Record<string, string> = {
 	"permissions-policy": "camera=(), microphone=(), geolocation=()",
 };
 
+interface Stored {
+	body: string;
+	content_type: string;
+	rendered_at: number;
+	last_healthy_poll: number | null;
+}
+
 export async function handleRequest(request: Request, env: Env): Promise<Response> {
 	const response = await route(request, env);
 	for (const [name, value] of Object.entries(SECURITY_HEADERS)) response.headers.set(name, value);
@@ -18,65 +25,40 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
 
 async function route(request: Request, env: Env): Promise<Response> {
 	if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
-	const url = new URL(request.url);
-	switch (url.pathname) {
-		case "/":
-			return new Response(renderPage(await loadPageData(env, Math.floor(Date.now() / 1000))), {
-				headers: {
-					"content-type": "text/html; charset=utf-8",
-					"cache-control": "public, max-age=30",
-				},
-			});
-		case "/api/status":
-			return json(await status(env));
-		case "/api/outages/open":
-			return json(await openOutages(env));
-		case "/api/outages/recent":
-			return json(await recentOutages(env, url));
-		default:
-			return new Response("Not found", { status: 404 });
+	const path = new URL(request.url).pathname;
+	if (!isRenderedPath(path)) return new Response("Not found", { status: 404 });
+
+	// Every public response is one stored row, written by the render cron. Visitors never
+	// trigger the heavier queries, so traffic can't use up the collector's daily D1 reads.
+	const now = Math.floor(Date.now() / 1000);
+	let stored = await read(env, path);
+	if (stored === null) {
+		// Only before the first render, for example right after a fresh deploy.
+		await renderAll(env, now);
+		stored = await read(env, path);
 	}
+	if (stored === null) return new Response("Not rendered yet", { status: 503 });
+
+	const body =
+		path === "/"
+			? freshen(stored.body, stored.last_healthy_poll, stored.rendered_at, now)
+			: stored.body;
+	const headers: Record<string, string> = {
+		"content-type": stored.content_type,
+		"cache-control": "public, max-age=30",
+	};
+	if (path.startsWith("/api/")) headers["access-control-allow-origin"] = "*";
+	return new Response(body, { headers });
 }
 
-async function status(env: Env) {
-	const dayAgo = Math.floor(Date.now() / 1000) - 86_400;
+function read(env: Env, path: RenderedPath): Promise<Stored | null> {
 	return env.DB.prepare(
-		`SELECT
-		   (SELECT MAX(polled_at) FROM polls) AS last_poll,
-		   (SELECT MAX(polled_at) FROM polls WHERE healthy = 1) AS last_healthy_poll,
-		   (SELECT COUNT(*) FROM polls WHERE polled_at >= ?1) AS polls_24h,
-		   (SELECT COUNT(*) FROM polls WHERE healthy = 1 AND polled_at >= ?1) AS healthy_polls_24h,
-		   (SELECT COUNT(*) FROM outages WHERE observed_end IS NULL) AS open_outages`,
+		`SELECT body, content_type, rendered_at, last_healthy_poll FROM rendered WHERE path = ?1`,
 	)
-		.bind(dayAgo)
-		.first();
+		.bind(path)
+		.first<Stored>();
 }
 
-async function openOutages(env: Env) {
-	const { results } = await env.DB.prepare(
-		`SELECT ${OUTAGE_COLUMNS} FROM outages WHERE observed_end IS NULL ORDER BY station, device_code`,
-	).all();
-	return results;
-}
-
-async function recentOutages(env: Env, url: URL) {
-	const days = Math.min(Math.max(Number(url.searchParams.get("days")) || 7, 1), 31);
-	const since = Math.floor(Date.now() / 1000) - days * 86_400;
-	const { results } = await env.DB.prepare(
-		`SELECT ${OUTAGE_COLUMNS} FROM outages
-		 WHERE observed_end IS NULL OR observed_end >= ?1
-		 ORDER BY observed_start DESC LIMIT 1000`,
-	)
-		.bind(since)
-		.all();
-	return results;
-}
-
-const OUTAGE_COLUMNS = `id, alert_id, station, device_type, device_code, header, reported_start, reported_end,
-  observed_start, observed_end, uncertain`;
-
-function json(body: unknown): Response {
-	return Response.json(body, {
-		headers: { "cache-control": "public, max-age=30", "access-control-allow-origin": "*" },
-	});
+function isRenderedPath(path: string): path is RenderedPath {
+	return (RENDERED_PATHS as readonly string[]).includes(path);
 }
