@@ -1,11 +1,14 @@
-import { SELF } from "cloudflare:test";
+import { SELF, env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { describeAlert, formatDuration } from "../src/describe.ts";
-import { ELEVATOR, ESCALATOR, pollAt, resetStorage } from "./helpers.ts";
+import { renderAll } from "../src/render.ts";
+import { ELEVATOR, ESCALATOR, minute, pollAt, resetStorage } from "./helpers.ts";
 
 beforeEach(resetStorage);
 
-async function page(): Promise<string> {
+/** The homepage as rendered at test minute `at`, not the wall clock. */
+async function page(at?: number): Promise<string> {
+	if (at !== undefined) await renderAll(env, minute(at));
 	const response = await SELF.fetch("https://example.com/");
 	expect(response.status).toBe(200);
 	expect(response.headers.get("content-type")).toContain("text/html");
@@ -20,22 +23,55 @@ describe("record page", () => {
 
 	it("lists what is out of service, elevators first", async () => {
 		await pollAt(0, { alerts: [ESCALATOR, ELEVATOR] });
-		const html = await page();
+		const html = await page(0);
 
-		expect(html).toContain('Elevators out of service <span class="count">1</span>');
+		expect(html).toContain('Elevators out of service now <span class="count">1</span>');
 		expect(html.indexOf("Elevator 5D1L")).toBeLessThan(html.indexOf("Escalator 6Y1E"));
 		expect(html).toContain('<span class="bullet l2"><span class="sr">Line </span>2</span>');
-		expect(html).toContain('Back in service, last 7 days <span class="count">0</span>');
-		expect(html).toContain("None yet.");
+		expect(html).toContain('Alerts ended in the last 7 days <span class="count">0</span>');
+		expect(html).toContain("No matching alerts recorded.");
 	});
 
 	it("moves an outage to back in service when it ends", async () => {
 		await pollAt(0, { alerts: [ELEVATOR] });
 		await pollAt(1, { alerts: [] });
-		const html = await page();
+		const html = await page(1);
 
-		expect(html).toContain("No elevators are listed as out of service.");
-		expect(html).toContain('Back in service, last 7 days <span class="count">1</span>');
+		expect(html).toContain('Elevators out of service now <span class="count">0</span>');
+		expect(html).toContain('Alerts ended in the last 7 days <span class="count">1</span>');
+	});
+
+	it("leads with how long each elevator has been out, longest first", async () => {
+		const FINCH = {
+			id: "90001",
+			header: "Finch: Elevator 22Y3L out of service between bus platform and bus concourse.",
+		};
+		// Readings every minute, so neither outage spans a gap.
+		for (let n = 0; n <= 40; n++)
+			await pollAt(n, { alerts: n < 10 ? [ELEVATOR] : [ELEVATOR, FINCH] });
+		const html = await page(40);
+
+		expect(html).toContain("2 elevators out of service</strong> at 2 stations");
+		expect(html).toMatch(
+			/Out longest: <a href="\/incidents\/1">Elevator 5D1L at Castle Frank<\/a>, at least 40 min so far/,
+		);
+		const list = html.slice(html.indexOf('id="elevators"'));
+		expect(list.indexOf("Castle Frank")).toBeLessThan(list.indexOf("Finch"));
+		expect(list).toContain('<strong class="dur">Out 30 min so far</strong>');
+	});
+
+	it("counts an outage from the TTC start when it began before the first sighting", async () => {
+		await pollAt(0, { alerts: [ESCALATOR] });
+		await pollAt(1, { alerts: [ESCALATOR, { ...ELEVATOR, start: minute(0) - 3 * 86_400 }] });
+		const html = await page(1);
+
+		expect(html).toContain('<strong class="dur">Out 3 days so far</strong>');
+		expect(html).toContain("(TTC date)");
+	});
+
+	it("says so when no elevator is out", async () => {
+		await pollAt(0, { alerts: [ESCALATOR] });
+		expect(await page(0)).toContain("<strong>No elevator outages</strong> in the latest reading.");
 	});
 
 	it("escapes alert text from the feed", async () => {
@@ -100,7 +136,7 @@ describe("folded sections", () => {
 			],
 		});
 		await pollAt(1, { alerts: [ELEVATOR, ESCALATOR] }); // Union escalator back in service
-		const html = await page();
+		const html = await page(1);
 
 		expect(html).toMatch(/<details class="fold"><summary><h2 id="escalators">/);
 		expect(html).toMatch(/<details class="fold"><summary><h2 id="back">/);

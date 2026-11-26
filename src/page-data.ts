@@ -19,6 +19,7 @@ export interface OutageRecord {
 }
 
 export interface PageData {
+	stations: string[];
 	now: number;
 	firstPoll: number | null;
 	lastPoll: number | null;
@@ -51,7 +52,7 @@ export async function loadPageData(env: Env, now: number): Promise<PageData> {
 	const weekAgo = now - 7 * 86_400;
 	const db = env.DB;
 
-	const [stats, open, closed, lastError] = await Promise.all([
+	const [stats, open, closed, lastError, stations] = await Promise.all([
 		db
 			.prepare(
 				`SELECT
@@ -79,6 +80,7 @@ export async function loadPageData(env: Env, now: number): Promise<PageData> {
 			)
 			.bind(windowStart)
 			.first<{ polled_at: number; error: string }>(),
+		db.prepare("SELECT name FROM archive_stations ORDER BY name").all<{ name: string }>(),
 	]);
 
 	const firstPoll = stats?.first_poll ?? null;
@@ -87,6 +89,7 @@ export async function loadPageData(env: Env, now: number): Promise<PageData> {
 	const expected24h = firstPoll === null ? 0 : Math.floor((now - countFrom) / 60) + 1;
 
 	return {
+		stations: stations.results.map((s) => s.name),
 		now,
 		firstPoll,
 		lastPoll: stats?.last_poll ?? null,

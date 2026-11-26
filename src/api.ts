@@ -1,10 +1,12 @@
+import { archiveRoute } from "./archive.ts";
+import { LICENCE_URL } from "./layout.ts";
 import { freshen } from "./page.ts";
 import { RENDERED_PATHS, type RenderedPath, renderAll } from "./render.ts";
 
 // The page runs no scripts and loads only its own fonts, so the policy can be strict.
 const SECURITY_HEADERS: Record<string, string> = {
 	"content-security-policy":
-		"default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+		"default-src 'none'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
 	"x-content-type-options": "nosniff",
 	"referrer-policy": "strict-origin-when-cross-origin",
 	"permissions-policy": "camera=(), microphone=(), geolocation=()",
@@ -20,15 +22,17 @@ interface Stored {
 export async function handleRequest(request: Request, env: Env): Promise<Response> {
 	const response = await route(request, env);
 	for (const [name, value] of Object.entries(SECURITY_HEADERS)) response.headers.set(name, value);
+	response.headers.set("Link", `<${LICENCE_URL}>; rel="license"`);
 	return response;
 }
 
 async function route(request: Request, env: Env): Promise<Response> {
 	if (request.method !== "GET") return new Response("Method not allowed", { status: 405 });
-	const path = new URL(request.url).pathname;
-	if (!isRenderedPath(path)) return new Response("Not found", { status: 404 });
+	const url = new URL(request.url);
+	const path = url.pathname;
+	if (!isRenderedPath(path)) return archiveRoute(url, env.DB);
 
-	// Every public response is one stored row, written by the render cron. Visitors never
+	// The homepage and legacy JSON responses each use one stored row. Visitors never
 	// trigger the heavier queries, so traffic can't use up the collector's daily D1 reads.
 	const now = Math.floor(Date.now() / 1000);
 	let stored = await read(env, path);
@@ -47,7 +51,13 @@ async function route(request: Request, env: Env): Promise<Response> {
 		"content-type": stored.content_type,
 		"cache-control": "public, max-age=30",
 	};
-	if (path.startsWith("/api/")) headers["access-control-allow-origin"] = "*";
+	if (path.startsWith("/api/")) {
+		headers["access-control-allow-origin"] = "*";
+		headers["access-control-expose-headers"] = "Last-Modified, X-Last-Healthy-Reading, Link";
+		headers["last-modified"] = new Date(stored.rendered_at * 1000).toUTCString();
+		if (stored.last_healthy_poll !== null)
+			headers["x-last-healthy-reading"] = new Date(stored.last_healthy_poll * 1000).toISOString();
+	}
 	return new Response(body, { headers });
 }
 

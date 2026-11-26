@@ -1,6 +1,8 @@
 import { env } from "cloudflare:test";
 import GtfsRealtimeBindings from "gtfs-realtime-bindings";
 import protobuf from "protobufjs/minimal";
+import endReason from "../migrations/0004_end_reason.sql?raw";
+import archive from "../migrations/0003_archive.sql?raw";
 import init from "../migrations/0001_init.sql?raw";
 import prerender from "../migrations/0002_prerender.sql?raw";
 import { type CollectorDeps, type PollOutcome, collect } from "../src/collect.ts";
@@ -65,13 +67,16 @@ export function pollAt(n: number, source: FeedSource): Promise<PollOutcome> {
 /** Drops and recreates every table, and empties the snapshot bucket. */
 export async function resetStorage(): Promise<void> {
 	const drops = [
+		...["archive_metadata", "coverage_gaps", "alert_changes", "archive_stations"].map(
+			(t) => "DROP TABLE IF EXISTS " + t,
+		),
 		"DROP TABLE IF EXISTS polls",
 		"DROP TABLE IF EXISTS outages",
 		"DROP TABLE IF EXISTS alert_versions",
 		"DROP TABLE IF EXISTS rendered",
 		"DROP TABLE IF EXISTS poll_hours",
 	];
-	const creates = [init, prerender]
+	const creates = [init, prerender, archive, endReason]
 		.join(";\n")
 		.split(";")
 		.map((statement) => statement.trim())

@@ -4,6 +4,7 @@ import {
 	type FetchResult,
 	decodeFeed,
 	fetchFeedBytes,
+	activePeriod,
 	isActive,
 } from "./feed.ts";
 import { alertHash, feedContentHash } from "./hash.ts";
@@ -82,7 +83,7 @@ export async function collect(
 	}
 
 	const feedAge = fetchedAt - feed.timestamp;
-	if (feedAge > STALE_AFTER_S) {
+	if (feedAge > STALE_AFTER_S || feedAge < -STALE_AFTER_S) {
 		return recordUnhealthy(env, {
 			polledAt,
 			fetchedAt,
@@ -106,6 +107,25 @@ export async function collect(
 		`SELECT id, alert_id, alert_hash FROM outages WHERE observed_end IS NULL`,
 	).all<OpenOutage>();
 
+	// Confirm a mass disappearance on a second, newer feed before closing the active records.
+	if (open.length >= 5 && feed.alerts.length === 0) {
+		const warning = "unexpected empty accessibility feed";
+		const prior = await env.DB.prepare("SELECT error, feed_ts FROM polls WHERE polled_at=?")
+			.bind(polledAt - 60)
+			.first<{ error: string | null; feed_ts: number | null }>();
+		if (prior?.error !== warning || prior.feed_ts === null || prior.feed_ts >= feed.timestamp) {
+			await env.SNAPSHOTS.put(`failed/${polledAt}.pb`, fetched.bytes);
+			return recordUnhealthy(env, {
+				polledAt,
+				fetchedAt,
+				status: fetched.status,
+				feedTs: feed.timestamp,
+				alertCount: 0,
+				error: warning,
+			});
+		}
+	}
+
 	const statements: D1PreparedStatement[] = [
 		env.DB.prepare(
 			`INSERT INTO polls (polled_at, fetched_at, http_status, feed_ts, alert_count, content_hash, healthy)
@@ -117,12 +137,19 @@ export async function collect(
 	// After a gap we can't say exactly when an outage that was open during it ended,
 	// or whether it ended and restarted, so those outages are flagged.
 	const afterGap = lastHealthy !== null && polledAt - lastHealthy.polled_at > GAP_S;
-	if (afterGap && open.length > 0) {
+	if (afterGap) {
+		statements.push(
+			env.DB.prepare("INSERT INTO coverage_gaps (resumed_at, previous_at) VALUES (?, ?)").bind(
+				polledAt,
+				lastHealthy.polled_at,
+			),
+		);
 		statements.push(env.DB.prepare(`UPDATE outages SET uncertain = 1 WHERE observed_end IS NULL`));
 	}
 
 	// Scheduled alerts are in the feed before they start; they only count once active.
 	const active = feed.alerts.filter((alert) => isActive(alert, feed.timestamp));
+	const publishedIds = new Set(feed.alerts.map((a) => a.id));
 	const activeIds = new Set(active.map((alert) => alert.id));
 	const openByAlert = new Map(open.map((outage) => [outage.alert_id, outage]));
 	let opened = 0;
@@ -133,10 +160,10 @@ export async function collect(
 		const hash = hashes.get(alert.id)!;
 		const existing = openByAlert.get(alert.id);
 		if (!existing) {
-			statements.push(openOutage(env.DB, alert, hash, polledAt));
+			statements.push(openOutage(env.DB, alert, hash, polledAt, feed.timestamp, afterGap));
 			opened++;
 		} else if (existing.alert_hash !== hash) {
-			statements.push(updateOutage(env.DB, existing.id, alert, hash));
+			statements.push(updateOutage(env.DB, existing.id, alert, hash, feed.timestamp));
 			edited++;
 		}
 	}
@@ -144,9 +171,10 @@ export async function collect(
 	for (const outage of open) {
 		if (!activeIds.has(outage.alert_id)) {
 			statements.push(
-				env.DB.prepare(`UPDATE outages SET observed_end = ?1 WHERE id = ?2`).bind(
+				env.DB.prepare(`UPDATE outages SET observed_end = ?1, end_reason = ?3 WHERE id = ?2`).bind(
 					polledAt,
 					outage.id,
+					publishedIds.has(outage.alert_id) ? "inactive" : "absent",
 				),
 			);
 			closed++;
@@ -155,8 +183,30 @@ export async function collect(
 
 	const contentChanged = contentHash !== lastHealthy?.content_hash;
 	if (contentChanged) {
+		const unparsed = feed.alerts.filter((a) => !a.deviceType).length;
+		if (unparsed)
+			console.warn(
+				JSON.stringify({ event: "unparsed_alerts", unparsed, total: feed.alerts.length, polledAt }),
+			);
 		for (const alert of feed.alerts) {
-			statements.push(recordVersion(env.DB, alert, hashes.get(alert.id)!, polledAt));
+			const hash = hashes.get(alert.id)!;
+			if (openByAlert.get(alert.id)?.alert_hash === hash) continue;
+			statements.push(recordVersion(env.DB, alert, hash, polledAt));
+			statements.push(
+				env.DB.prepare(`INSERT INTO alert_changes (alert_id, seen_at, alert_hash)
+				SELECT ?1, ?2, ?3 WHERE (SELECT alert_hash FROM alert_changes
+					WHERE alert_id = ?1 ORDER BY seen_at DESC LIMIT 1) IS NOT ?3`).bind(
+					alert.id,
+					polledAt,
+					hash,
+				),
+			);
+		}
+		for (const station of new Set(feed.alerts.map((a) => a.station))) {
+			if (station)
+				statements.push(
+					env.DB.prepare("INSERT OR IGNORE INTO archive_stations VALUES (?)").bind(station),
+				);
 		}
 		// Content-addressed: one object per distinct set of alerts. The polls table records
 		// which set was live at each minute, so the history can be rebuilt from R2 alone.
@@ -190,13 +240,15 @@ function openOutage(
 	alert: Alert,
 	hash: string,
 	polledAt: number,
+	feedTime: number,
+	afterGap: boolean,
 ): D1PreparedStatement {
-	const period = alert.periods[0];
+	const period = activePeriod(alert, feedTime);
 	return db
 		.prepare(
 			`INSERT INTO outages (alert_id, alert_hash, station, device_type, device_code, header, stop_ids,
-			                      reported_start, reported_end, observed_start)
-			 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
+			                      reported_start, reported_end, observed_start, uncertain)
+			 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`,
 		)
 		.bind(
 			alert.id,
@@ -209,6 +261,7 @@ function openOutage(
 			period?.start ?? null,
 			period?.end ?? null,
 			polledAt,
+			Number(afterGap),
 		);
 }
 
@@ -217,8 +270,9 @@ function updateOutage(
 	outageId: number,
 	alert: Alert,
 	hash: string,
+	feedTime: number,
 ): D1PreparedStatement {
-	const period = alert.periods[0];
+	const period = activePeriod(alert, feedTime);
 	return db
 		.prepare(
 			`UPDATE outages SET alert_hash = ?1, station = ?2, device_type = ?3, device_code = ?4, header = ?5,

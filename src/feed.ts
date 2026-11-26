@@ -57,6 +57,8 @@ const MAX_FEED_BYTES = 1_000_000;
 
 export function decodeFeed(bytes: Uint8Array): Feed {
 	const message = FeedMessage.decode(bytes);
+	if (message.header.incrementality === 1)
+		throw new Error("differential feed requires reconciliation");
 	const timestamp = toNumber(message.header?.timestamp);
 	if (timestamp === null) throw new Error("feed header has no timestamp");
 
@@ -98,7 +100,11 @@ export function parseDevice(header: string): Pick<Alert, "station" | "deviceType
 /** An alert with no active period counts as active. */
 export function isActive(alert: Alert, at: number): boolean {
 	if (alert.periods.length === 0) return true;
-	return alert.periods.some(
+	return activePeriod(alert, at) !== undefined;
+}
+
+export function activePeriod(alert: Alert, at: number): ActivePeriod | undefined {
+	return alert.periods.find(
 		(period) =>
 			(period.start === null || period.start <= at) && (period.end === null || at < period.end),
 	);
