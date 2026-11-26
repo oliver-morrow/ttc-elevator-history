@@ -1,3 +1,5 @@
+import { loadPageData } from "../src/page-data.ts";
+import { renderElevatorHistory } from "../src/history.ts";
 import { SELF, env } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { freshen } from "../src/page.ts";
@@ -72,9 +74,9 @@ describe("elevator record", () => {
 	};
 
 	async function timeline(now: number): Promise<string> {
-		await renderAll(env, now);
-		const html = await (await SELF.fetch("https://example.com/")).text();
-		expect(html).toContain("Elevator outages, last 7 days");
+		const d = await loadPageData(env, now);
+		const html = renderElevatorHistory(d);
+		expect(html).toContain("Elevator alert timeline");
 		return html.slice(
 			html.indexOf('<ul class="tl">'),
 			html.indexOf("</ul>", html.indexOf('<ul class="tl">')),
@@ -85,7 +87,8 @@ describe("elevator record", () => {
 		await pollAt(0, { alerts: [ELEVATOR, ESCALATOR] });
 		const tl = await timeline(minute(90));
 
-		expect(tl).toContain('<span class="tl-facts">Out 1 h 30 min so far</span>');
+		// First seen on the first reading with no TTC start date, so it may have been out earlier.
+		expect(tl).toContain("Out at least 1 h 30 min so far");
 		expect(tl.match(/class="tl-row"/g)).toHaveLength(1); // escalators are not on the timeline
 	});
 
@@ -94,7 +97,7 @@ describe("elevator record", () => {
 		await pollAt(60, { alerts: [] });
 		const tl = await timeline(minute(61));
 
-		expect(tl).toContain('<span class="tl-facts">Out once, for 1 h 0 min</span>');
+		expect(tl).toContain("Out at least 1 h 0 min · gap in observations");
 	});
 
 	it("counts repeat outages of the same elevator and gives the longest", async () => {
@@ -104,15 +107,17 @@ describe("elevator record", () => {
 		await pollAt(140, { alerts: [] });
 		const tl = await timeline(minute(141));
 
-		expect(tl).toContain('<span class="tl-facts">Out 2 times, longest 1 h 40 min</span>');
+		expect(tl).toContain("Out 2 times, longest at least 1 h 40 min");
 		expect(tl.match(/class="tl-row"/g)).toHaveLength(1);
 	});
 
-	it("says 'at least' when the TTC's start date is earlier than our first sighting", async () => {
+	it("counts from the TTC start when it is earlier than the first sighting", async () => {
 		await pollAt(0, { alerts: [{ ...ELEVATOR, start: minute(0) - 3 * 86_400 }] });
 		const tl = await timeline(minute(90));
 
-		expect(tl).toContain('<span class="tl-facts">Out at least 1 h 30 min so far</span>');
+		expect(tl).toContain("Out 3 days so far");
+		expect(tl).toContain("(TTC start date)");
+		expect(tl).toContain('class="tl-pre"');
 	});
 
 	it("lists elevators still out before ones that came back", async () => {
@@ -121,7 +126,7 @@ describe("elevator record", () => {
 		const tl = await timeline(minute(31));
 
 		expect(tl.indexOf("Castle Frank")).toBeLessThan(tl.indexOf("Finch"));
-		expect(tl).toContain('<span class="tl-facts">Out once, for 30 min</span>');
+		expect(tl).toContain("Out at least 30 min · gap in observations");
 	});
 
 	it("shows no totals across elevators", async () => {

@@ -62,6 +62,7 @@ function buildOutputs(d: PageData): Output[] {
 function publicOutage(o: OutageRecord) {
 	return {
 		id: o.id,
+		record_path: `/incidents/${o.id}`,
 		alert_id: o.alert_id,
 		station: o.station,
 		device_type: o.device_type,

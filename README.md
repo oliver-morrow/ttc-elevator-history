@@ -1,6 +1,6 @@
-# TTC elevator history (unofficial)
+# TTC elevator and escalator alert archive
 
-The TTC publishes which elevators and escalators are out of service right now, but not how often they fail or for how long. This project records the TTC's public accessibility feed every minute and turns it into an outage history.
+Look up a station, cite a permanent incident record, or download the notices active during a date range. The archive polls the TTC’s accessibility feed every minute and records the wording and dates the TTC published. The TTC also publishes aggregate availability in its performance reports.
 
 It is not affiliated with the TTC. All data comes from the TTC's [GTFS-RT accessibility feed](https://gtfsrt.ttc.ca/).
 
@@ -13,19 +13,19 @@ A Cloudflare Worker runs two Cron Triggers every minute. The collector (`* * * *
 3. Compare the alerts that are active now with the outages already open in D1. A new alert opens an outage. An alert that has gone from the feed closes one.
 4. Write the whole poll to D1 in one batch, and store the raw feed in R2 whenever the set of alerts changes.
 
-The renderer (`*/1 * * * *`) builds the page and every API response from one load of the data, and stores them in the `rendered` table. Each visitor request reads one stored row, so traffic can't use up the free daily D1 reads that the collector also depends on. The two schedules run as separate invocations, so each gets its own CPU budget.
+The renderer (`*/1 * * * *`) builds the page and every API response from one load of the data, and stores them in the `rendered` table. The homepage and three JSON routes each read one stored row. Station, incident, CSV and weekly views use indexed archive queries. The two schedules run as separate invocations, so each gets its own CPU budget.
 
 ### Rules that keep the history honest
 
 - **Only healthy polls change outages.** A poll is healthy if the fetch returned HTTP 200, the feed decoded, and its timestamp is less than 3 minutes old. A failed or stale poll is recorded in `polls` and changes nothing, so an outage never looks fixed just because the feed was down.
-- **Gaps are flagged, not hidden.** If the last healthy poll is more than 5 minutes old, every outage that was open across the gap gets `uncertain = 1`.
+- **Gaps are flagged, not hidden.** If the last healthy poll is more than 5 minutes old, every episode already open or first seen on the resumed reading gets `uncertain = 1`.
 - **Scheduled outages wait.** The TTC lists planned work before it starts. An alert only opens an outage once its active period has begun.
-- **Edits don't double-count.** If the TTC edits an alert's text, the outage keeps its start time and the new text is saved as another row in `alert_versions`.
+- **Edits don't double-count.** If the TTC edits an alert's text, the outage keeps its start time and distinct wording is retained in `alert_versions`. The change log also captures a return to previously seen wording. A new TTC alert ID starts a separate episode.
 - **Duplicate runs are harmless.** Each poll is keyed by its scheduled minute, and the whole poll is one D1 transaction. A second run for the same minute fails its insert and changes nothing.
 - **Changes are detected from the alerts, not the bytes.** The TTC regenerates the feed every 30 seconds, so the raw file always differs. The collector hashes the alerts themselves.
 - **Raw data is kept.** Snapshots are stored in R2 by content hash (`snapshots/<hash>.pb`), and every row in `polls` records which hash was live. If the outage logic changes, the history can be rebuilt from R2. Feeds that fail to decode are kept under `failed/`.
 
-Times are unix seconds in UTC. An outage's observed start and end are the first polls that showed the change, so durations are accurate to about a minute. The history measures what the TTC reported, not what riders found at the station.
+The API uses Unix seconds. The first active and first inactive readings bracket the public notice. An active period can expire while a notice remains published. Physical failure and repair times are unknown.
 
 ### Tables
 
@@ -43,12 +43,21 @@ The schema is in [`migrations/`](migrations/).
 
 | Route                     | Returns                                                                                  |
 | ------------------------- | ---------------------------------------------------------------------------------------- |
-| `GET /`                   | the page: out of service now, back in service this week, notes, data links               |
+| `GET /`                   | station lookup, active notices, recently ended alerts and data links                     |
 | `GET /api/status`         | last poll, last healthy poll, polls and healthy polls in the last 24 hours, open outages |
 | `GET /api/outages/open`   | outages the TTC is reporting right now                                                   |
 | `GET /api/outages/recent` | outages open now or ended in the last 7 days                                             |
 
-All of these are served from the `rendered` table and are at most about a minute old. The page updates "Last reading … ago" at request time, and it warns if the stored page itself stops updating.
+These four routes use the last successful render. JSON responses include Last-Modified and, when available, X-Last-Healthy-Reading. The page updates "Last reading … ago" at request time, and it warns if the stored page itself stops updating.
+
+### Permanent records
+
+- `/stations/Castle%20Frank` lists recorded incidents newest first and links older pages. Optional `from` and `to` select episodes overlapping the inclusive Toronto dates. A station without notices may still have had unreported equipment issues.
+- `/stations/Castle%20Frank/export.csv` accepts the same dates and streams the full selection with UTC timestamps, the latest active wording, citation URL, gap flag and licence.
+- `/incidents/35` identifies an archive episode by its existing database ID. Each page separates TTC dates from observation times, lists observed revisions and coverage gaps, and retains earlier records after the recent API window. Castle Frank has TTC-sourced directions for its two mapped elevator paths.
+- `/weekly?through=YYYY-MM-DD` summarizes elevator notices over seven completed Toronto calendar days, including overlapping device notices and coverage. Omit the date for the latest complete window.
+
+Apply migrations in order before updating the Worker. Existing episode IDs survive migration. Early revision history exposes the first sighting of each distinct version. Old closed records have no recorded closure reason.
 
 ## Develop
 
@@ -74,11 +83,11 @@ Local development does not run the crons automatically. Each `curl` above runs o
 
 ## Deploy
 
-Everything fits the Workers Free plan:
+The collector targets the Workers Free plan:
 
 - About 2,880 cron runs a day.
 - Several thousand D1 rows written a day, and well under a million rows read.
-- One D1 row read per visitor request.
+- Station archive and export traffic adds D1 reads.
 - A few snapshots a day in R2.
 
 The tight limit is 10 ms of CPU per run. The first production polls measured 6–9 ms. If polls start failing for CPU, the $5 Workers Paid plan raises the limit. `npx cf observability tail --worker ttc-elevator-history` streams each run with its CPU time.
@@ -101,18 +110,14 @@ npx cf deploy      # creates the R2 bucket and starts the cron
 
 `cf deploy` doesn't write the IDs of resources it creates back to the config. `npx cf d1 list` shows the database ID again if you need it.
 
-## Before making it public
+## Data licence
 
-- The feed page shows a TTC copyright notice but no licence. Ask the TTC to confirm the data can be reused and published.
-- Label the site unofficial, credit the feed, and don't use the TTC's logo or colours.
-- Talk to riders who rely on elevators before publishing anything called a reliability score.
+Contains information licensed under the [Open Government Licence – Toronto](https://open.toronto.ca/open-data-licence/). The [City dataset record](https://open.toronto.ca/dataset/ttc-gtfs-realtime-gtfs-rt/) lists planned and unplanned elevator and escalator alerts. The project is unofficial.
 
 ## Next
 
 - Rebuild the `outages` table from R2 snapshots, to test the outage logic against real history.
-- Per-device and per-station pages, and 30-day stats.
 - Spot-check counts against the per-line outage counts on ttc.ca.
-- A weekly report.
 - An optional second collector on another machine, to measure each collector's gaps.
 
 ## Credits

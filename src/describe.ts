@@ -137,3 +137,25 @@ export function torontoMidnight(unixSeconds: number): number {
 		Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day)) / 1000;
 	return utcMidnight - offsetHours * 3600;
 }
+
+/** Toronto midnight for a civil date. Both annual clock changes occur after midnight. */
+export function dayStart(value: string): number | null {
+	if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+	const utc = Date.parse(value + "T00:00:00Z");
+	if (!Number.isFinite(utc) || new Date(utc).toISOString().slice(0, 10) !== value) return null;
+	const parts = offsetParts.formatToParts(utc + 4 * 3600_000);
+	const offset = parts.find((p) => p.type === "timeZoneName")?.value ?? "";
+	const match = /^GMT(-[45])$/.exec(offset);
+	return match ? utc / 1000 - Number(match[1]) * 3600 : null;
+}
+
+export function localDay(at: number): string {
+	const parts = Object.fromEntries(
+		offsetParts.formatToParts(at * 1000).map((p) => [p.type, p.value]),
+	);
+	return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+export function shiftDay(value: string, days: number): string {
+	return new Date(Date.parse(value + "T00:00:00Z") + days * 86_400_000).toISOString().slice(0, 10);
+}
