@@ -94,6 +94,10 @@ The tight limit is 10 ms of CPU per run. The first production polls measured 6â€
 
 On the Free plan, hitting a limit causes errors, not charges. R2 is pay-as-you-go above its free tier, but nothing public reads from or writes to the bucket. The remaining shared limit is 100,000 requests a day per account, and the crons count toward it. A flood bigger than that would pause collection until midnight UTC. If that ever matters, move to Workers Paid and set a spending limit.
 
+### Automatic deploys
+
+GitHub Actions ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)) runs the checks and tests on every pull request. Each push to `main` runs them again, applies new database migrations, then deploys. It needs two repository secrets: `CLOUDFLARE_API_TOKEN` (a token that can edit Workers, D1 and R2) and `CLOUDFLARE_ACCOUNT_ID`.
+
 To set up a new account, create the database and its schema before the first deploy, so the cron never runs against an empty database:
 
 ```sh
