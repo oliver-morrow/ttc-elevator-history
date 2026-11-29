@@ -44,8 +44,8 @@ function coverageNote(c: Coverage | null) {
 	const stale = Date.now() / 1000 - c.last > 300;
 	return `<p class="${stale ? "stale" : "meta"}">Recording since ${localDay(c.first)} · ${stale ? "Updates delayed. Last reading" : "Last reading"} ${time(c.last)}</p>`;
 }
-function html(title: string, subtitle: string, body: string, status = 200) {
-	return new Response(documentPage(title, subtitle, body), {
+function html(title: string, subtitle: string, body: string, status = 200, description?: string) {
+	return new Response(documentPage(title, subtitle, body, false, description), {
 		status,
 		headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=30" },
 	});
@@ -230,10 +230,11 @@ async function stationPage(url: URL, db: D1Database, name: string, csv: boolean)
 	const more = records.results.length > PAGE_SIZE;
 	const ctx: RowContext = { now: c?.last ?? Date.now() / 1000, recordStart: c?.first ?? null };
 	const firstPage = !from && !to && !url.searchParams.has("before");
-	const summary =
+	const devices =
 		firstPage && c?.first != null && c.last != null
 			? await deviceSection(db, name, c.first, c.last)
-			: "";
+			: null;
+	const summary = devices?.html ?? "";
 	let timeline = "";
 	if (firstPage && c?.last != null && c.first != null && c.last - c.first >= WEEK) {
 		const recent = await db
@@ -268,6 +269,8 @@ async function stationPage(url: URL, db: D1Database, name: string, csv: boolean)
 			: ""
 	}
 	${more ? `<p><a href="?${esc(next.toString())}">Older records</a></p>` : ""}`,
+		200,
+		devices?.description,
 	);
 }
 /** Alerts read for a station's device summary. Years of alerts at the busiest station fit. */
@@ -284,15 +287,24 @@ async function deviceSection(db: D1Database, station: string, first: number, las
 		.all<OutageRecord>();
 	const records = results.slice(0, SUMMARY_LIMIT);
 	const heading = `<h2 id="devices">Elevators and escalators</h2>`;
+	const since = formatDate(first);
 	if (records.length === 0)
-		return `${heading}<p>No elevator or escalator alerts recorded here since ${formatDate(first)}.</p>`;
+		return {
+			html: `${heading}<p>No elevator or escalator alerts recorded here since ${since}.</p>`,
+			description: `No elevator or escalator alerts recorded at ${station} since ${since}.`,
+		};
 	const devices = summarizeDevices(records, first, last);
 	const truncated =
 		results.length > SUMMARY_LIMIT
 			? `<p class="meta">Totals use the most recent ${SUMMARY_LIMIT} alerts.</p>`
 			: "";
-	return `${heading}<p class="meta">Only devices with at least one TTC alert since ${formatDate(first)} are listed.</p>${truncated}
-	<ul class="devices">${devices.map((d) => deviceCard(d, station, first)).join("")}</ul>`;
+	const out = devices.filter((d) => d.current).length;
+	const outages = devices.reduce((n, d) => n + d.outages.length, 0);
+	return {
+		html: `${heading}<p class="meta">Only devices with at least one TTC alert since ${since} are listed.</p>${truncated}
+	<ul class="devices">${devices.map((d) => deviceCard(d, station, first)).join("")}</ul>`,
+		description: `${out === 0 ? "Nothing" : out} out of service now. ${outages} elevator and escalator ${outages === 1 ? "outage" : "outages"} recorded at ${station} since ${since}.`,
+	};
 }
 
 function deviceCard(d: DeviceSummary<OutageRecord>, station: string, first: number) {
