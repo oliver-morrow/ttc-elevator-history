@@ -5,14 +5,8 @@ import {
 	formatDate,
 	formatDateTime,
 } from "./describe.ts";
-import { outageLength, outageStart } from "./durations.ts";
-import {
-	documentPage,
-	incidentPath,
-	incidentRow,
-	outageHeadline,
-	type RowContext,
-} from "./layout.ts";
+import { outageStart } from "./durations.ts";
+import { documentPage, incidentRow, type RowContext } from "./layout.ts";
 import table from "../data/station-lines.json";
 import type { OutageRecord, PageData } from "./page-data.ts";
 const STALE_AFTER_S = 300;
@@ -35,35 +29,28 @@ export function renderPage(d: PageData): string {
 	return documentPage(
 		"TTC elevator outages",
 		since,
-		`${lastReading(d)}${PAGE_NOTICE}${d.lastHealthyPoll === null ? "" : lede(elevator, ctx)}
-${section("elevators", "Elevators out of service now", elevator, false, ctx)}
+		`${lastReading(d)}${PAGE_NOTICE}
+${d.lastHealthyPoll === null ? "" : outNow(elevator, ctx)}
 <h2>Find a station</h2>
 <form action="/station" method="get"><label>Station<select required name="name"><option value="">Choose a station</option>${stations.map((n) => `<option>${esc(n)}</option>`).join("")}</select></label><button>View history</button></form>
 ${section("escalators", "Escalators out of service now", escalator, true, ctx)}
 ${unknown.length ? section("other", "Other accessibility alerts", unknown, true, ctx) : ""}
-${section("back", "Alerts ended in the last 7 days", d.closedThisWeek, true, ctx)}
-<h2>Data and links</h2>
-<p><a href="https://www.ttc.ca/service-alerts">TTC service alerts</a> · <a href="/weekly">Weekly station brief</a> · <a href="/api/outages/open">Open alerts JSON</a> · <a href="/api/outages/recent">Recent alerts JSON</a> · <a href="/api/status">Collector status</a></p>`,
+${section("back", "Alerts ended in the last 7 days", d.closedThisWeek, true, ctx)}`,
 		true,
 	);
 }
-/** "4 elevators out of service at 3 stations. Out longest: Elevator 5D1L at Castle Frank, 11 days so far." */
-function lede(elevators: OutageRecord[], ctx: RowContext): string {
+/** The answer people come for: how many elevators are out, then each one, longest out first. */
+function outNow(elevators: OutageRecord[], ctx: RowContext): string {
 	const devices = new Set(elevators.map((o) => `${o.station}|${o.device_code}`)).size;
-	if (devices === 0)
-		return `<p class="lede"><strong>No elevator outages</strong> in the latest reading.</p>`;
 	const stations = new Set(elevators.map((o) => o.station)).size;
-	const longest = elevators.reduce((a, b) =>
-		outageLength(b, ctx.now) > outageLength(a, ctx.now) ? b : a,
-	);
-	const where = [
-		longest.device_code ? `Elevator ${longest.device_code}` : "An elevator",
-		longest.station ? `at ${longest.station}` : "",
-	]
-		.filter(Boolean)
-		.join(" ");
-	const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-	return `<p class="lede"><strong>${plural(devices, "elevator")} out of service</strong> at ${plural(stations, "station")}. Out longest: <a href="${incidentPath(longest.id)}">${esc(where)}</a>, ${outageHeadline(longest, ctx).replace(/^Out /, "")}.</p>`;
+	const heading = `<h2 id="elevators" class="now"><span class="big">${devices}</span> ${devices === 1 ? "elevator" : "elevators"} out of service</h2>`;
+	if (devices === 0) return `${heading}<p>No elevator alerts at the latest reading.</p>`;
+	const meta =
+		devices > 1
+			? `<p class="meta">At ${stations} ${stations === 1 ? "station" : "stations"}, longest out first.</p>`
+			: "";
+	return `${heading}${meta}
+<ul class="list">${elevators.map((o) => incidentRow(o, ctx)).join("")}</ul>`;
 }
 function section(
 	id: string,

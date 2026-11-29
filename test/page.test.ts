@@ -25,7 +25,7 @@ describe("record page", () => {
 		await pollAt(0, { alerts: [ESCALATOR, ELEVATOR] });
 		const html = await page(0);
 
-		expect(html).toContain('Elevators out of service now <span class="count">1</span>');
+		expect(html).toContain('<span class="big">1</span> elevator out of service</h2>');
 		expect(html.indexOf("Elevator 5D1L")).toBeLessThan(html.indexOf("Escalator 6Y1E"));
 		expect(html).toContain('<span class="bullet l2"><span class="sr">Line </span>2</span>');
 		expect(html).toContain('Alerts ended in the last 7 days <span class="count">0</span>');
@@ -37,7 +37,7 @@ describe("record page", () => {
 		await pollAt(1, { alerts: [] });
 		const html = await page(1);
 
-		expect(html).toContain('Elevators out of service now <span class="count">0</span>');
+		expect(html).toContain('<span class="big">0</span> elevators out of service</h2>');
 		expect(html).toContain('Alerts ended in the last 7 days <span class="count">1</span>');
 	});
 
@@ -51,12 +51,11 @@ describe("record page", () => {
 			await pollAt(n, { alerts: n < 10 ? [ELEVATOR] : [ELEVATOR, FINCH] });
 		const html = await page(40);
 
-		expect(html).toContain("2 elevators out of service</strong> at 2 stations");
-		expect(html).toMatch(
-			/Out longest: <a href="\/incidents\/1">Elevator 5D1L at Castle Frank<\/a>, at least 40 min so far/,
-		);
+		expect(html).toContain('<span class="big">2</span> elevators out of service</h2>');
+		expect(html).toContain("At 2 stations, longest out first.");
 		const list = html.slice(html.indexOf('id="elevators"'));
 		expect(list.indexOf("Castle Frank")).toBeLessThan(list.indexOf("Finch"));
+		expect(list).toContain('<strong class="dur">Out at least 40 min so far</strong>');
 		expect(list).toContain('<strong class="dur">Out 30 min so far</strong>');
 	});
 
@@ -71,7 +70,7 @@ describe("record page", () => {
 
 	it("says so when no elevator is out", async () => {
 		await pollAt(0, { alerts: [ESCALATOR] });
-		expect(await page(0)).toContain("<strong>No elevator outages</strong> in the latest reading.");
+		expect(await page(0)).toContain("No elevator alerts at the latest reading.");
 	});
 
 	it("escapes alert text from the feed", async () => {
@@ -119,6 +118,16 @@ describe("formatDuration", () => {
 		expect(formatDuration(42 * 60)).toBe("42 min");
 		expect(formatDuration(5 * 3600 + 12 * 60)).toBe("5 h 12 min");
 		expect(formatDuration(1444 * 86_400)).toBe("1,444 days");
+	});
+});
+
+describe("link previews", () => {
+	it("describe a station by what is out and how often", async () => {
+		await pollAt(0, { alerts: [ELEVATOR] });
+		const html = await (await SELF.fetch("https://example.com/stations/Castle%20Frank")).text();
+		expect(html).toMatch(
+			/<meta property="og:description" content="1 out of service now\. 1 elevator and escalator outage recorded at Castle Frank since [^"]+\.">/,
+		);
 	});
 });
 
