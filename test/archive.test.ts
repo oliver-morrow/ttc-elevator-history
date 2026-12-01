@@ -147,6 +147,10 @@ it("distinguishes concurrent devices from repeat episodes on a single device in 
 	const brief = await body("/weekly");
 	expect(brief).toContain("2 alert episodes");
 	expect(brief).toContain("overlapped another elevator notice");
+	// The shared link's preview carries the week's numbers.
+	expect(brief).toMatch(
+		/<meta property="og:description" content="1 station with elevator alerts, \d+ \w+ \d{4} to \d+ \w+ \d{4}\. 3 alert episodes on 2 elevators\.">/,
+	);
 });
 
 it("opens a station with each device's status and time out since recording began", async () => {
