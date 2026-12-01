@@ -9,6 +9,9 @@ export default defineConfig({
 		// Workers Logs and Traces: lets you check CPU time per poll against the 10 ms
 		// free-plan limit. Traces need their own flag; the top-level one doesn't cover them.
 		observability: { enabled: true, traces: { enabled: true } },
+		// The public address. Each deploy attaches it and creates its DNS record. The
+		// workers.dev address keeps working too, so links shared before the move still open.
+		domains: ["ttc.toronnoh.ca"],
 		// Every minute (cron runs in UTC): "* * * * *" polls the TTC feed, and "*/1 * * * *"
 		// re-renders the page and API responses. Two schedules give each job its own CPU budget.
 		triggers: [
