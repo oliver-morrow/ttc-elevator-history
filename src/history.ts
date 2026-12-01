@@ -61,7 +61,7 @@ export function renderElevatorHistory(
 				.join("");
 			const facts = deviceFacts(group, d.now, d.firstPoll);
 			const spoken = group.map((o) => describeOutage(o)).join(" ");
-			return `<li class="tl-row"><div class="tl-name"><div class="tl-id">${lineBullets(first.header, first.station)}<span class="st">${esc(first.station ?? "Unknown")}</span> <span class="dev">${esc(first.device_code ?? "")}</span></div><span class="tl-facts">${facts}${group.some((o) => o.uncertain) ? " · gap in observations" : ""}</span></div><div class="tl-track" aria-hidden="true">${unrecorded}${bars}${nowMark}</div><p class="sr">${spoken}</p></li>`;
+			return `<li class="tl-row"><div class="tl-name"><div class="tl-id">${lineBullets(first.header, first.station)}<span class="st">${esc(first.station ?? "Unknown")}</span> <span class="dev">${esc(first.device_code ?? "")}</span></div><span class="tl-facts">${facts}${group.some((o) => o.uncertain) ? ", gap in observations" : ""}</span></div><div class="tl-track" aria-hidden="true">${unrecorded}${bars}${nowMark}</div><p class="sr">${spoken}</p></li>`;
 		})
 		.join("\n");
 

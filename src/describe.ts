@@ -34,6 +34,12 @@ const dayLabel = new Intl.DateTimeFormat("en-GB", {
 	weekday: "short",
 	day: "numeric",
 });
+const dayMonth = new Intl.DateTimeFormat("en-GB", {
+	timeZone: TIME_ZONE,
+	weekday: "short",
+	day: "numeric",
+	month: "short",
+});
 const offsetParts = new Intl.DateTimeFormat("en-US", {
 	timeZone: TIME_ZONE,
 	timeZoneName: "shortOffset",
@@ -119,6 +125,11 @@ export function describeAlert(header: string, station: string | null): AlertWord
 			? match[2].charAt(0).toUpperCase() + match[2].slice(1)
 			: null;
 	return { where, reason };
+}
+
+/** "Mon 23 Nov" in Toronto time. */
+export function formatDayMonth(unixSeconds: number): string {
+	return dayMonth.format(unixSeconds * 1000);
 }
 
 /** "Mon 23" in Toronto time. */

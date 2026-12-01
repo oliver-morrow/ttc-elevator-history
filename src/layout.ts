@@ -46,7 +46,7 @@ export function documentPage(
 	/** What a shared link's preview says. Defaults to the subtitle. */
 	description = subtitle,
 ) {
-	return `<!doctype html><html lang="en-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)} · TTC alert archive</title><meta name="description" content="${esc(description)}"><meta property="og:type" content="website"><meta property="og:site_name" content="TTC elevator outages"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(description)}"><meta name="twitter:card" content="summary"><style>${CSS}${HISTORY_CSS}</style></head><body><div class="wrap"><a class="skip" href="#main">Skip to content</a><p class="unofficial">${home ? "" : '<a href="/">Station archive</a> / '}Unofficial TTC alert archive</p><header class="band"><span class="picto" aria-hidden="true">${ACCESS_PICTO}</span><span class="picto" aria-hidden="true">${ELEVATOR_PICTO}</span><div class="text"><h1>${esc(title)}</h1><p>${esc(subtitle)}</p></div></header><main id="main">${body}</main><footer class="foot"><p><a href="/weekly">Weekly station brief</a> · Data as JSON: <a href="/api/outages/open">open alerts</a>, <a href="/api/outages/recent">recent alerts</a>, <a href="/api/status">collector status</a></p><p>Before travelling, check <a href="https://www.ttc.ca/service-alerts">TTC service alerts</a>. Source: <a href="${FEED}">TTC accessibility alerts</a>. <a href="${LICENCE_URL}">${LICENCE}</a> Times are Toronto time.</p></footer></div></body></html>`;
+	return `<!doctype html><html lang="en-CA"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)} – TTC alert archive</title><meta name="description" content="${esc(description)}"><meta property="og:type" content="website"><meta property="og:site_name" content="TTC elevator outages"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(description)}"><meta name="twitter:card" content="summary"><style>${CSS}${HISTORY_CSS}</style></head><body><div class="wrap"><a class="skip" href="#main">Skip to content</a><p class="unofficial">${home ? "" : '<a href="/">Station archive</a> / '}Unofficial TTC alert archive</p><header class="band"><span class="picto" aria-hidden="true">${ACCESS_PICTO}</span><span class="picto" aria-hidden="true">${ELEVATOR_PICTO}</span><div class="text"><h1>${esc(title)}</h1><p>${esc(subtitle)}</p></div></header><main id="main">${body}</main><footer class="foot"><p><a href="/weekly">Weekly summary</a></p><p>Data as JSON: <a href="/api/outages/open">open alerts</a>, <a href="/api/outages/recent">recent alerts</a>, <a href="/api/status">collector status</a></p><p>Before travelling, check <a href="https://www.ttc.ca/service-alerts">TTC service alerts</a>. Source: <a href="${FEED}">TTC accessibility alerts</a>. <a href="${LICENCE_URL}">${LICENCE}</a> Times are Toronto time.</p></footer></div></body></html>`;
 }
 // Accessibility icon from the Ontario Design System (Apache-2.0).
 const ACCESS_PICTO = `<svg viewBox="0 0 24 24"><path fill="#fff" d="m18.4 11.2-4.1.2 2.3-2.6c.2-.3.3-.8.2-1.3-.1-.3-.2-.6-.5-.8l-5.4-3.2c-.4-.3-1-.2-1.4.1L6.8 6.1c-.5.5-.6 1.2-.1 1.7.4.5 1.2.5 1.7.1l2-1.8 1.9 1.1-4.2 4.3c-.1.1-.1.2-.2.2-.5.2-1 .4-1.4.7L8 13.9c.5-.2 1-.4 1.5-.4 1.9 0 3.5 1.6 3.5 3.5 0 .6-.1 1.1-.4 1.5l1.5 1.5a5.29 5.29 0 0 0 .9-3c0-1.2-.4-2.4-1.1-3.3l3.3-.3-.2 4.8c-.1.7.4 1.2 1.1 1.3h.1c.6 0 1.1-.5 1.2-1.1l.2-5.9c0-.3-.1-.7-.3-.9-.3-.3-.6-.4-.9-.4zM18 5.5a2 2 0 0 0 2-2 2 2 0 0 0-2-2 2 2 0 0 0-2 2 2 2 0 0 0 2 2zm-5.5 16.1a5.29 5.29 0 0 1-3 .9C6.5 22.5 4 20 4 17a5.29 5.29 0 0 1 .9-3l1.5 1.5c-.2.5-.4 1-.4 1.5 0 1.9 1.6 3.5 3.5 3.5.6 0 1.1-.1 1.5-.4l1.5 1.5z"/></svg>`;
@@ -121,6 +121,18 @@ button{background:var(--ink);color:var(--bg);cursor:pointer}
 blockquote{margin:.75rem 0;padding:1rem;border:1px solid var(--rule);overflow-wrap:anywhere}
 dl{display:grid;grid-template-columns:minmax(8rem,12rem) minmax(0,1fr);gap:.5rem 1rem}
 dt{font-weight:bold} dd{margin:0} main{overflow-wrap:anywhere}
+.weeks{display:flex;flex-wrap:wrap;gap:.35rem 1.25rem;margin:.75rem 0 0;font-size:.875rem}
+.figures{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.25rem 1rem;margin:1.75rem 0 0;padding-top:1rem;border-top:1px solid var(--ink)}
+.figures div{display:flex;flex-direction:column;min-width:0}
+.figures dt{font-weight:800}
+.figures .fig{order:-1;margin:0 0 .2rem;font-size:clamp(1.6rem,1.2rem + 1.5vw,2.4rem);font-weight:800;line-height:1;white-space:nowrap}
+@media (min-width:720px){.figures{grid-template-columns:repeat(4,minmax(0,1fr));gap:1.25rem 1.5rem}}
+.figures .note{margin:.2rem 0 0;font-size:.875rem;color:var(--soft)}
+.tl-name .st{font-weight:800}
+.tl-bar.tl-break{background:var(--alert)}
+.k-break{background:var(--alert)}
+.plain li{margin-bottom:.35rem}
+.dn{white-space:nowrap}
 .entries{padding-left:1.5rem}.entries li{padding:.6rem 0;border-bottom:1px solid var(--rule)}
 :focus-visible{scroll-margin:1rem}
 

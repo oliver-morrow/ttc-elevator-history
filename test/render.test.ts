@@ -97,7 +97,7 @@ describe("elevator record", () => {
 		await pollAt(60, { alerts: [] });
 		const tl = await timeline(minute(61));
 
-		expect(tl).toContain("Out at least 1 h 0 min · gap in observations");
+		expect(tl).toContain("Out at least 1 h 0 min, gap in observations");
 	});
 
 	it("counts repeat outages of the same elevator and gives the longest", async () => {
@@ -126,7 +126,7 @@ describe("elevator record", () => {
 		const tl = await timeline(minute(31));
 
 		expect(tl.indexOf("Castle Frank")).toBeLessThan(tl.indexOf("Finch"));
-		expect(tl).toContain("Out at least 30 min · gap in observations");
+		expect(tl).toContain("Out at least 30 min, gap in observations");
 	});
 
 	it("shows no totals across elevators", async () => {

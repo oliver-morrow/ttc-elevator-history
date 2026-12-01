@@ -98,7 +98,8 @@ it("withholds the weekly brief until seven complete local days then links statio
 	expect(await body("/weekly")).toContain("No full week of records");
 	await pollAt(8 * 1440, { alerts: [ELEVATOR] });
 	const html = await body("/weekly");
-	expect(html).toContain("1 station with elevator alerts");
+	expect(html).toContain("On 1 elevator at 1 station.");
+	expect(html).toContain("still out when the week ended");
 	expect(html).toContain("Castle Frank");
 	expect(html).toContain("/weekly?through=");
 	expect(await body(castle)).toContain("Elevator alert timeline");
@@ -145,12 +146,14 @@ it("distinguishes concurrent devices from repeat episodes on a single device in 
 	await pollAt(1443, { alerts: [ELEVATOR] });
 	await pollAt(8 * 1440, { alerts: [] });
 	const brief = await body("/weekly");
-	expect(brief).toContain("2 alert episodes");
-	expect(brief).toContain("overlapped another elevator notice");
-	// The shared link's preview carries the week's numbers.
+	// 5D1L's two alerts a minute apart are one outage; 5D2L overlapped it.
+	expect(brief).toContain("On 2 elevators at 1 station.");
+	expect(brief).toContain("Castle Frank had 2 elevators out at the same time, for 2 min");
+	// The shared link's preview and title carry the week's numbers.
 	expect(brief).toMatch(
-		/<meta property="og:description" content="1 station with elevator alerts, \d+ \w+ \d{4} to \d+ \w+ \d{4}\. 3 alert episodes on 2 elevators\.">/,
+		/<meta property="og:description" content="2 elevator outages at 1 station, [^"]+ \d{4}\. None were breakdowns\.">/,
 	);
+	expect(brief).toMatch(/<meta property="og:title" content="Elevator outages, [^"]+ \d{4}">/);
 });
 
 it("opens a station with each device's status and time out since recording began", async () => {
