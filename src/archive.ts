@@ -428,5 +428,21 @@ async function weekly(url: URL, db: D1Database) {
 		`${firstDay} through ${through}`,
 		`<p class="meta"><a href="/weekly?through=${through}">Permanent link for this week</a></p><h2>${count} station${count === 1 ? "" : "s"} with elevator alerts</h2><p>${healthy} of ${(end - start) / 60} scheduled readings</p>
 	<ul>${results.map((r) => `<li><a href="${esc(stationPath(r.station))}?from=${firstDay}&amp;to=${through}">${r.device_code ? `Elevator ${esc(r.device_code)}` : "Elevator"} at ${esc(r.station)}</a> · ${r.episodes} alert episode${r.episodes === 1 ? "" : "s"}${r.overlapping ? " · overlapped another elevator notice" : ""}</li>`).join("")}</ul>`,
+		200,
+		weeklyDescription(count, results, start, end),
 	);
+}
+
+/** "27 stations with elevator alerts, 23 November 2026 to 29 November 2026. 44 alert episodes on 40 elevators." */
+export function weeklyDescription(
+	stations: number,
+	devices: { episodes: number }[],
+	start: number,
+	end: number,
+): string {
+	const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+	const range = `${formatDate(start)} to ${formatDate(end - 1)}`;
+	if (stations === 0) return `No elevator alerts recorded, ${range}.`;
+	const episodes = devices.reduce((n, d) => n + d.episodes, 0);
+	return `${plural(stations, "station")} with elevator alerts, ${range}. ${plural(episodes, "alert episode")} on ${plural(devices.length, "elevator")}.`;
 }
