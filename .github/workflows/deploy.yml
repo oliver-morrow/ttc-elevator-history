@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Lets you deploy main by hand from the Actions tab.
+  workflow_dispatch:
 
 env:
   CF_SEND_TELEMETRY: "false"
@@ -27,7 +29,7 @@ jobs:
   deploy:
     # Only after tests pass on main, never on pull requests.
     needs: test
-    if: github.event_name == 'push'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     # One deploy at a time. A newer push waits instead of cancelling one halfway.
     concurrency:
@@ -48,3 +50,13 @@ jobs:
         run: npx cf d1 migrations apply a9586da5-e17d-468b-a166-69c7c0f2d4fd
       - run: npx cf build
       - run: npx cf deploy --prebuilt --mode production
+      # Confirms the site answers at its public address. A new domain can take a few
+      # minutes to get its certificate, so this retries for up to 5 minutes.
+      - name: Check the live site
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS --max-time 10 https://ttc.toronnoh.ca/api/status; then exit 0; fi
+            sleep 10
+          done
+          echo "ttc.toronnoh.ca did not answer after 5 minutes" >&2
+          exit 1

@@ -1,6 +1,6 @@
 # TTC elevator and escalator alert archive
 
-Live site: https://ttc-elevator-history.oliver-morrow.workers.dev/
+Live site: https://ttc.toronnoh.ca/
 
 The TTC has a live feed of elevator and escalator alerts, but it only shows what's out of service right now. When an alert is cleared, it's gone. The TTC does publish overall availability numbers in its performance reports, but those don't tell you which elevator at which station was out, or for how long.
 
@@ -95,7 +95,7 @@ The crons don't run on their own locally. Each `curl` runs one job. You can also
 
 ## Deploy
 
-GitHub Actions ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)) runs the checks and tests on every pull request. A push to `main` runs them again, applies any new database migrations, then deploys.
+GitHub Actions ([`.github/workflows/deploy.yml`](.github/workflows/deploy.yml)) runs the checks and tests on every pull request. A push to `main` runs them again, applies any new database migrations, deploys, then checks that https://ttc.toronnoh.ca answers. You can also deploy `main` by hand from the Actions tab. The deploy token needs Workers Scripts, D1 and R2 write access on the account, and Workers Routes write access on the `toronnoh.ca` zone for the custom domain.
 
 Setting up a new Cloudflare account, and notes on staying within the Workers Free plan, are in [`docs/deploy.md`](docs/deploy.md).
 
