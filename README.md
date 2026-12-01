@@ -12,7 +12,7 @@ It's an unofficial side project and isn't affiliated with the TTC. All data come
 
 - Look up a station and see every alert recorded there, newest first. You can narrow it to a date range or download it as CSV.
 - Open a single outage to see the TTC's notice, its dates, and how its wording changed.
-- See which stations had elevator alerts in a given week.
+- Read a weekly summary: how many elevator outages there were, how many were breakdowns, the median outage length, the longest one, and a day-by-day timeline of every elevator.
 - Get the current alerts as JSON.
 
 ## How it works
@@ -58,16 +58,16 @@ The full schema, with comments, is in [`migrations/`](migrations/).
 
 ### Routes
 
-| Route                         | Returns                                                                                    |
-| ----------------------------- | ------------------------------------------------------------------------------------------ |
-| `/`                           | station lookup, current alerts, recently ended alerts and data links                       |
-| `/stations/<name>`            | every outage recorded at a station, newest first. `from` and `to` take Toronto dates.      |
-| `/stations/<name>/export.csv` | the same list as CSV, with UTC times, a link to each outage, the gap flag and the licence  |
-| `/incidents/<id>`             | one outage: the TTC's notice and dates, when the archive saw it, gaps and wording changes  |
-| `/weekly?through=YYYY-MM-DD`  | elevator alerts over the 7 days ending on that date. Leave out the date for the latest one |
-| `/api/status`                 | last poll, last healthy poll, poll counts for the last 24 hours, open outages              |
-| `/api/outages/open`           | outages the TTC is reporting right now                                                     |
-| `/api/outages/recent`         | outages open now or ended in the last 7 days                                               |
+| Route                         | Returns                                                                                                       |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `/`                           | station lookup, current alerts, recently ended alerts and data links                                          |
+| `/stations/<name>`            | every outage recorded at a station, newest first. `from` and `to` take Toronto dates.                         |
+| `/stations/<name>/export.csv` | the same list as CSV, with UTC times, a link to each outage, the gap flag and the licence                     |
+| `/incidents/<id>`             | one outage: the TTC's notice and dates, when the archive saw it, gaps and wording changes                     |
+| `/weekly?through=YYYY-MM-DD`  | weekly summary of elevator outages over the 7 days ending on that date. Leave out the date for the latest one |
+| `/api/status`                 | last poll, last healthy poll, poll counts for the last 24 hours, open outages                                 |
+| `/api/outages/open`           | outages the TTC is reporting right now                                                                        |
+| `/api/outages/recent`         | outages open now or ended in the last 7 days                                                                  |
 
 JSON times are Unix seconds. API responses include `Last-Modified` and, when there's been a healthy poll, `X-Last-Healthy-Reading`. Incident pages for Castle Frank also show the TTC's directions for getting around a broken elevator.
 

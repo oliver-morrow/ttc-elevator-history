@@ -13,6 +13,7 @@ import type { ActivePeriod } from "./feed.ts";
 import { type DeviceSummary, summarizeDevices } from "./durations.ts";
 import { renderElevatorHistory } from "./history.ts";
 import { lineBullets } from "./lines.ts";
+import { renderWeek, summarizeWeek, weekRange, weeklyDescription } from "./weekly.ts";
 import {
 	incidentTitle,
 	documentPage,
@@ -42,7 +43,7 @@ function coverage(db: D1Database) {
 function coverageNote(c: Coverage | null) {
 	if (c?.first == null || c.last == null) return "<p>No readings yet.</p>";
 	const stale = Date.now() / 1000 - c.last > 300;
-	return `<p class="${stale ? "stale" : "meta"}">Recording since ${localDay(c.first)} · ${stale ? "Updates delayed. Last reading" : "Last reading"} ${time(c.last)}</p>`;
+	return `<p class="${stale ? "stale" : "meta"}">Recording since ${formatDate(c.first)}. ${stale ? "Updates delayed. Last reading" : "Last reading"} ${time(c.last)}.</p>`;
 }
 function html(title: string, subtitle: string, body: string, status = 200, description?: string) {
 	return new Response(documentPage(title, subtitle, body, false, description), {
@@ -133,7 +134,7 @@ async function incidentPage(db: D1Database, id: number) {
 		.map((v) => {
 			const periods: ActivePeriod[] = JSON.parse(v.periods);
 			const ends =
-				periods.map((p) => (p.end === null ? "Open-ended" : time(p.end))).join(" · ") ||
+				periods.map((p) => (p.end === null ? "Open-ended" : time(p.end))).join(", ") ||
 				"Open-ended";
 			return `<li><strong>${time(v.seen_at)}</strong><br>TTC alert end: ${ends}<br>${esc(v.header)}${v.description ? `<p>${esc(v.description)}</p>` : ""}</li>`;
 		})
@@ -162,12 +163,12 @@ async function incidentPage(db: D1Database, id: number) {
 		o.observed_end !== null
 			? "Alert ended " + time(o.observed_end)
 			: c?.last != null
-				? "Alert active at last reading · " + time(c.last)
+				? "Alert active at last reading, " + time(c.last)
 				: "Last reading unavailable";
 	const delayed = o.observed_end === null && c?.last != null && Date.now() / 1000 - c.last > 300;
 	return html(
 		incidentTitle(o),
-		`Record ${o.id} · TTC alert ${o.alert_id}`,
+		`Record ${o.id}, TTC alert ${o.alert_id}`,
 		`<p class="${delayed ? "stale" : "meta"}"><strong>${status}</strong>${delayed ? " (updates delayed)" : ""}</p>${link}
 	<h2>Affected path</h2><p>${esc(describeAlert(o.header, o.station).where)}</p>${alternative(o)}
 	<h2>Alert dates</h2><dl><dt>First seen by archive</dt><dd>${time(o.observed_start)}</dd>
@@ -190,7 +191,7 @@ function alternative(o: OutageRecord) {
 	if (!east && !west) return "";
 	return `<h2>TTC accessible alternative</h2><p class="meta">Station directions checked 23 Nov 2026.</p><p><b>Entering the station.</b> ${east ? "Travel west to Sherbourne and use the elevators to change to an eastbound train." : "Travel east to Broadview and use the elevators to change to a westbound train."}</p>
 	<p><b>Exiting the station.</b> ${east ? "Continue east to Broadview, change to a westbound train and return to Castle Frank." : "Continue west to Sherbourne, change to an eastbound train and return to Castle Frank."}</p>
-	<p><a href="https://www.ttc.ca/subway-stations/castle-frank-station">TTC station directions</a> · <a href="https://www.ttc.ca/service-alerts">Check elevator alerts before travelling</a>.</p>`;
+	<p><a href="https://www.ttc.ca/subway-stations/castle-frank-station">TTC station directions</a>. <a href="https://www.ttc.ca/service-alerts">Check elevator alerts before travelling</a>.</p>`;
 }
 
 async function stationPage(url: URL, db: D1Database, name: string, csv: boolean) {
@@ -398,51 +399,54 @@ async function weekly(url: URL, db: D1Database) {
 	const firstDay = shiftDay(through, -6),
 		start = dayStart(firstDay)!,
 		end = dayStart(shiftDay(through, 1))!;
-	const title = "Weekly station brief";
-	if (c?.first == null || start < c.first)
+	if (c?.first == null || c.last == null || start < c.first)
 		return html(
-			title,
-			"Elevator alert observations",
+			"Weekly summary",
+			"Elevator outages by week",
 			`${coverageNote(c)}<p>No full week of records for these dates.</p>`,
 		);
-	const { results } = await db
-		.prepare(`WITH window_records AS MATERIALIZED (
-			SELECT station, device_code, MAX(observed_start, ?2) AS begins,
-				MIN(COALESCE(observed_end, ?1), ?1) AS ends
-			FROM outages WHERE device_type='Elevator' AND station IS NOT NULL AND observed_start<?1
-				AND (observed_end IS NULL OR observed_end>?2)
-		)
-		SELECT a.station, a.device_code, COUNT(*) AS episodes, MAX(EXISTS(
-			SELECT 1 FROM window_records b WHERE b.station=a.station AND b.device_code<>a.device_code
-				AND a.begins<b.ends AND b.begins<a.ends
-		)) AS overlapping FROM window_records a GROUP BY a.station,a.device_code ORDER BY a.station,a.device_code`)
-		.bind(end, start)
-		.all<{ station: string; device_code: string; episodes: number; overlapping: number }>();
-	const count = new Set(results.map((r) => r.station)).size;
-	const healthy = await db
-		.prepare("SELECT COALESCE(SUM(healthy),0) AS total FROM poll_hours WHERE hour>=? AND hour<?")
-		.bind(start, end)
-		.first<number>("total");
+	// The week before is compared only when the archive recorded all of it.
+	const before = dayStart(shiftDay(firstDay, -7))!;
+	const compare = before >= c.first;
+	const [records, healthy, gaps] = await Promise.all([
+		db
+			.prepare(
+				`SELECT * FROM outages WHERE device_type='Elevator' AND station IS NOT NULL AND observed_start<?1
+				AND (observed_end IS NULL OR observed_end>?2) ORDER BY id`,
+			)
+			.bind(end, compare ? before : start)
+			.all<OutageRecord>(),
+		db
+			.prepare("SELECT COALESCE(SUM(healthy),0) AS total FROM poll_hours WHERE hour>=? AND hour<?")
+			.bind(start, end)
+			.first<number>("total"),
+		db
+			.prepare(
+				"SELECT previous_at,resumed_at FROM coverage_gaps WHERE resumed_at>? AND previous_at<? ORDER BY resumed_at LIMIT 20",
+			)
+			.bind(start, end)
+			.all<{ previous_at: number; resumed_at: number }>(),
+	]);
+	const summary = summarizeWeek(records.results, start, end, c.last, c.first);
+	const previous = compare ? summarizeWeek(records.results, before, start, c.last, c.first) : null;
+	const later = shiftDay(through, 7);
+	const nav = [
+		compare ? `<a href="/weekly?through=${shiftDay(through, -7)}">Previous week</a>` : "",
+		later < lastDay ? `<a href="/weekly?through=${later}">Next week</a>` : "",
+		`<a href="/weekly?through=${through}">Permanent link to this week</a>`,
+	].join("");
 	return html(
-		title,
-		`${firstDay} through ${through}`,
-		`<p class="meta"><a href="/weekly?through=${through}">Permanent link for this week</a></p><h2>${count} station${count === 1 ? "" : "s"} with elevator alerts</h2><p>${healthy} of ${(end - start) / 60} scheduled readings</p>
-	<ul>${results.map((r) => `<li><a href="${esc(stationPath(r.station))}?from=${firstDay}&amp;to=${through}">${r.device_code ? `Elevator ${esc(r.device_code)}` : "Elevator"} at ${esc(r.station)}</a> · ${r.episodes} alert episode${r.episodes === 1 ? "" : "s"}${r.overlapping ? " · overlapped another elevator notice" : ""}</li>`).join("")}</ul>`,
+		`Elevator outages, ${weekRange(start, end)}`,
+		"Weekly summary",
+		`<nav class="weeks" aria-label="Weeks">${nav}</nav>${renderWeek({
+			summary,
+			previous,
+			healthy: healthy ?? 0,
+			gaps: gaps.results,
+			firstDay,
+			through,
+		})}`,
 		200,
-		weeklyDescription(count, results, start, end),
+		weeklyDescription(summary),
 	);
-}
-
-/** "27 stations with elevator alerts, 23 November 2026 to 29 November 2026. 44 alert episodes on 40 elevators." */
-export function weeklyDescription(
-	stations: number,
-	devices: { episodes: number }[],
-	start: number,
-	end: number,
-): string {
-	const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-	const range = `${formatDate(start)} to ${formatDate(end - 1)}`;
-	if (stations === 0) return `No elevator alerts recorded, ${range}.`;
-	const episodes = devices.reduce((n, d) => n + d.episodes, 0);
-	return `${plural(stations, "station")} with elevator alerts, ${range}. ${plural(episodes, "alert episode")} on ${plural(devices.length, "elevator")}.`;
 }
