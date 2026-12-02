@@ -87,7 +87,7 @@ describe("weekly brief", () => {
 		expect(s.stillOut[0].length).toBe(2 * H);
 		expect(s.repeats.map((g) => [g[0].station, g.length])).toEqual([["Union", 2]]);
 		expect(s.together).toEqual([
-			{ station: "Kennedy", count: 3, devices: ["16D1L", "16D2L", "16D3L"], length: 15 * H },
+			{ station: "Kennedy", count: 3, devices: ["16D1L", "16D2L", "16D3L"], length: 6 * H },
 		]);
 	});
 
@@ -101,7 +101,7 @@ describe("weekly brief", () => {
 			through: "2026-11-30",
 		});
 		expect(html).toContain("On 6 elevators at 4 stations.");
-		expect(html).toContain("Kennedy had 3 elevators out at the same time, for 15 h 0 min");
+		expect(html).toContain("Kennedy had 3 elevators out at the same time, for 6 h 0 min");
 		expect(html).toContain("Out 2 times, longest 2 h 0 min, maintenance");
 		expect(html).toContain("Out 40 h 0 min, breakdown");
 		expect(html).toContain("still out when the week ended");

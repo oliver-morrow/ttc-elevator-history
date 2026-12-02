@@ -50,7 +50,7 @@ export interface Together {
 	/** The most elevators out at the same time. */
 	count: number;
 	devices: string[];
-	/** How long that many were out at once. */
+	/** How long that many were out at once during the week. */
 	length: number;
 }
 
@@ -146,7 +146,7 @@ export function summarizeWeek(
 		repeats: [...byDevice.values()]
 			.filter((g) => g.length > 1)
 			.sort((a, b) => b.length - a.length || name(a[0]).localeCompare(name(b[0]))),
-		together: together(outages),
+		together: together(outages, start, end),
 	};
 }
 
@@ -159,21 +159,24 @@ function name(o: WeekOutage) {
 	return o.device ? `${o.station} ${o.device}` : `${o.station} elevator`;
 }
 
-/** Stations where two or more elevators were out at once, the most at once first. */
-function together(outages: WeekOutage[]): Together[] {
+/**
+ * Stations where two or more elevators were out at once, the most at once first. Only time
+ * inside [start, end) counts, so outages carried in from the week before don't add to it.
+ */
+function together(outages: WeekOutage[], start: number, end: number): Together[] {
 	const byStation = new Map<string, WeekOutage[]>();
 	for (const o of outages) byStation.set(o.station, [...(byStation.get(o.station) ?? []), o]);
+	const begins = (o: WeekOutage) => Math.max(o.start, start);
+	const ends = (o: WeekOutage) => Math.min(o.end, end);
 	const found: Together[] = [];
 	for (const [station, list] of byStation) {
 		if (new Set(list.map((o) => o.device)).size < 2) continue;
-		const times = [...new Set(list.flatMap((o) => [o.start, o.start + o.length]))].sort(
-			(a, b) => a - b,
-		);
+		const times = [...new Set(list.flatMap((o) => [begins(o), ends(o)]))].sort((a, b) => a - b);
 		let best: Together = { station, count: 1, devices: [], length: 0 };
 		for (let i = 0; i < times.length - 1; i++) {
 			const [from, to] = [times[i], times[i + 1]];
 			const out = new Set(
-				list.filter((o) => o.start <= from && o.start + o.length >= to).map((o) => o.device),
+				list.filter((o) => begins(o) <= from && ends(o) >= to).map((o) => o.device),
 			);
 			if (out.size < 2 || out.size < best.count) continue;
 			if (out.size > best.count) best = { station, count: out.size, devices: [], length: 0 };
